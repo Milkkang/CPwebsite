@@ -246,9 +246,6 @@ td code {white-space:nowrap}
 .featured-field {align-self:end;min-height:40px}
 .editor {max-width:930px}
 .editor-photo {width:115px;border-radius:10px}
-.variant-fields {position:relative;display:grid;grid-template-columns:1.1fr 1.1fr .8fr .7fr .7fr;gap:8px;border:1px solid var(--line);border-radius:10px;padding:24px 10px 10px;margin-top:0}
-.variant-fields legend {padding-inline:5px}
-.variant-remove {position:absolute;top:-15px;right:10px;background:#fff}
 .reset-panel {margin-top:14px}
 .reset-panel button {margin-top:10px}
 @media (max-width:1050px) {
@@ -313,7 +310,6 @@ td code {white-space:nowrap}
   .admin-nav a {padding:8px;font-size:.78rem}
   .stat-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .quick-grid,.offer-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .variant-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:380px) {
   .hero-copy {padding-inline:15px}
@@ -351,8 +347,6 @@ button.photo:disabled {opacity:1;cursor:default}
 .summary .item-previews {margin-top:13px;padding-bottom:11px;border-bottom:1px solid var(--line)}
 .image-references {display:flex;flex-wrap:wrap;gap:14px}
 .image-references small {display:block;margin-top:4px;color:var(--muted)}
-.variant-image-field {grid-column:1/-1;display:flex;align-items:center;gap:9px}
-.variant-image-field label {flex:1;min-width:0}
 .image-dialog {width:min(680px,92vw);max-height:92dvh;max-width:92vw}
 .image-dialog h2 {font-size:1.2rem;margin-bottom:12px;overflow-wrap:anywhere}
 .image-dialog figure {background:#f5eee6;border-radius:12px;overflow:hidden}
@@ -365,8 +359,6 @@ button.photo:disabled {opacity:1;cursor:default}
 
 .period-control {display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap;margin-bottom:14px}
 .period-options {display:flex;gap:6px;flex-wrap:wrap}
-.admin-variant {display:flex;align-items:center;gap:8px;white-space:nowrap}
-.admin-variant>div {min-width:0}
 .inline-name {width:170px;font-weight:650}
 .inline-price {width:78px}
 .inline-min {width:62px}
@@ -537,6 +529,7 @@ button.photo:disabled {opacity:1;cursor:default}
 .product-table .product-value {display:inline-block;max-width:100%;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink);font:inherit;text-align:left;padding:7px 9px;overflow-wrap:anywhere;cursor:pointer}
 .product-table .product-value:hover {background:#edf4ed;border-color:var(--line)}
 .product-table .product-value:focus-visible {outline:2px solid #477754;outline-offset:2px}
+.product-table td:nth-last-child(2) .product-value {white-space:nowrap}
 .product-table .product-label .product-value {font-weight:700}
 .product-row-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:122px}
 .product-inline {display:grid;grid-template-columns:minmax(84px,1fr) auto auto;align-items:center;gap:4px;min-width:160px}

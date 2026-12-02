@@ -2,7 +2,7 @@ import {productFileCsv} from './import-file.js';
 import {auth,authForms,adminGate,profilePanel,passwordPanel,addressesPanel,loadAddresses,deliveryAddresses,authRequest,submitAuth,signOut,refreshSession,setAuthListener} from './auth.js';
 import {state,save,reset,escape as e,findProduct,getVariant,totals,matching,logSearch,categories,imageUrl,rememberProduct,confirmBuyerReceipt,reviewItem,saveBuyerReview,syncAutoReceipts,repurchaseOrder} from './store.js';
 import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recentlyViewedPage,buyerReviewDialog,confirmation,allCategories,savedPage,offers,info,missing} from './shop.js';
-import {adminPage,canShipOrder,canDeliverOrder,extraVariant,couponEditor,storeCoupon,storeProduct,saveFulfilment,saveSettings,saveHomepage,exportData,exportRevenueReport,revenueDateError,importProducts,prepareProductImport,bulkUpdate,refreshEditorPhotos} from './admin.js';
+import {adminPage,canShipOrder,canDeliverOrder,couponEditor,storeCoupon,saveFulfilment,saveSettings,saveHomepage,exportData,exportRevenueReport,revenueDateError,importProducts,prepareProductImport,bulkUpdate,refreshEditorPhotos} from './admin.js';
 import {initProductEditing} from './product-editing.js';
 import {listingFromApi,catalogRequest,catalogQuery,isNewProductView} from './catalog-client.js';
 
@@ -117,18 +117,25 @@ function homepagePayload(values) {
 const cents=value=>/^\d+(?:\.\d{1,2})?$/.test(String(value))?Math.round(Number(value)*100):NaN;
 function productFormPayload(form,data) {
   const one=name=>String(data.get(name)??'').trim();
-  const sku=one('sku'),variantSku=one('variantSku');
-  if(data.getAll('variantSku').length!==1||variantSku!==sku)throw Error('Each listing uses one variant with the same SKU as the product.');
-  const price=one('variantPrice');
-  if(!/^\d+(?:\.\d{1,2})?$/.test(price)||Number(price)<=0)throw Error('Enter a valid price.');
-  const stock=Number(one('variantStock')),min=Number(one('variantMin'));
-  if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(min)||min<1)throw Error('Enter valid stock and minimum quantity.');
-  const image=one('variantImage')||one('image');
-  if(!imageUrl(image))throw Error('Enter a valid HTTPS product image URL.');
-  const fields={name:one('name'),variant_name:one('variantName'),brand:one('brand'),category_id:one('category'),
-    description:one('description'),keywords:one('keywords'),status:one('status'),featured:data.has('featured'),
-    image_url:image,r2_image_url:image,price_cents:Math.round(Number(price)*100),min_quantity:min};
-  if(!fields.name||!fields.variant_name||!fields.brand||!categories.some(([id])=>id===fields.category_id))throw Error('Complete the product name, variant, brand and category.');
+  const sku=one('sku');
+  const existing=findProduct(form.dataset.id);
+  if(form.dataset.id&&(!existing||existing.sku!==sku))throw Error('Product no longer exists.');
+  const fields={name:one('name'),brand:one('brand'),category_id:one('category'),
+    description:one('description'),status:one('status'),featured:data.has('featured')};
+  if(!fields.name||!fields.brand||!categories.some(([id])=>id===fields.category_id))
+    throw Error('Complete the product name, brand and category.');
+  const image=one('image');
+  if(!existing||image!==(existing.image??'')){
+    if(!imageUrl(image))throw Error('Enter a valid HTTPS product image URL.');
+    fields.image_url=fields.r2_image_url=image;
+  }
+  if(existing)return {sku,fields};
+  const price=cents(one('variantPrice')),stock=Number(one('variantStock')),min=Number(one('variantMin'));
+  const type=one('variantName');
+  if(!type||!Number.isSafeInteger(price)||price<=0||price>9999900)throw Error('Enter a type and valid price.');
+  if(!/^\d+$/.test(one('variantStock'))||!Number.isSafeInteger(stock)||stock>1000000||
+    !Number.isSafeInteger(min)||min<1||min>100000)throw Error('Enter valid stock and minimum quantity.');
+  Object.assign(fields,{variant_name:type,price_cents:price,min_quantity:min});
   return {sku,fields,stock};
 }
 const productEditing=initProductEditing({
@@ -640,15 +647,7 @@ document.addEventListener('click', async event=>{
     const code=data.copy;
     try {await navigator.clipboard.writeText(code);message('Copied '+code+'.');}
     catch {message('Use coupon code '+code+' in your basket.');}
-  } else if('addVariant' in data) {const error=extraVariant();if(error)message(error);}
-  else if('removeVariant' in data) {
-    button.closest('.variant-fields')?.remove();
-    document.querySelectorAll('#variant-fields .variant-fields').forEach((fieldset,i)=>{
-      fieldset.querySelector('legend').textContent='Variant '+(i+1);
-      fieldset.querySelector('[data-remove-variant]').setAttribute('aria-label','Delete variant '+(i+1));
-    });
-  }
-  else if('orderAction' in data) {
+  } else if('orderAction' in data) {
     const order=state.adminOrders.find(row=>row.id===data.orderId);
     if(!order?.backendId)return;
     const restock=Boolean(document.getElementById('refund-restock')?.checked);
@@ -689,7 +688,7 @@ document.addEventListener('click', async event=>{
 let editorPreviewTimer;
 document.addEventListener('input',event=>{
   const {form,name}=event.target;
-  if(form?.id!=='product-editor'||!['image','variantImage'].includes(name)) return;
+  if(form?.id!=='product-editor'||name!=='image') return;
   clearTimeout(editorPreviewTimer);
   editorPreviewTimer=setTimeout(()=>{if(form.isConnected) refreshEditorPhotos(form);},250);
 });

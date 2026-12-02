@@ -188,11 +188,10 @@ function productList(params) {
     '<label>Availability<select name="low"><option value="">All stock levels</option><option value="1"'+selected(low,true)+'>Low stock (5 or fewer)</option></select></label>'+pageSize(paging.size,'Products per page')+'<button class="btn outline">Filter</button></form>'+pagination+
     (!rows.length?empty('No matching products','Adjust or clear the product filters.'):
     '<div class="product-bulk button-row"><label class="check-label"><input type="checkbox" data-select-products> Select page</label><span class="subtle" data-product-count role="status">0 selected</span><button type="button" class="btn outline" data-bulk-prices disabled>Change selected prices</button></div>'+
-    table(['<span class="sr-only">Select</span>','Product','Variant','Price (SGD)','Stock','MOQ','Status','Actions'],rows.slice(paging.start,paging.start+paging.size).map(row=>productRows(row,params)).join(''),' product-table'))+pagination;
+    table(['<span class="sr-only">Select</span>','Product','Price (SGD)','Stock','MOQ','Status','Actions'],rows.slice(paging.start,paging.start+paging.size).map(row=>productRows(row,params)).join(''),' product-table'))+pagination;
 }
 const inlineFields={
   productName:['Product name','maxlength="500"'],
-  variantName:['Variant name','maxlength="60"'],
   price:['Price in SGD','inputmode="decimal"'],
   stock:['Stock on hand','type="number" min="0" max="1000000" step="1"'],
   min:['Minimum quantity','type="number" min="1" max="100000" step="1"']
@@ -207,17 +206,16 @@ function inlineField(kind,sku,value) {
 }
 function productRows({p,variants},params) {
   const span=' rowspan="'+variants.length+'"';
-  const product=productLabel(p,inlineField('productName',p.sku,p.name)+'<small>'+e(p.brand)+' · '+e(p.sku)+'</small>');
+  const product=productLabel(p,inlineField('productName',p.sku,p.name)+'<small>'+e(p.sku)+'</small>',variants[0]);
   return variants.map((v,i)=>'<tr class="'+(i===0?'product-row-start':'')+'">'+
     '<td><input type="checkbox" data-select-product value="'+e(v.sku)+'" aria-label="Select '+e(v.sku)+'"></td>'+
     (i===0?'<td'+span+'>'+product+'</td>':'')+
-    '<td><div class="admin-variant">'+photo(p,'variant-thumb',v)+'<div>'+inlineField('variantName',v.sku,v.name)+'<small>'+e(v.sku)+'</small></div></div></td>'+
     '<td class="variant-number">'+inlineField('price',v.sku,(v.price/100).toFixed(2))+'</td>'+
     '<td class="variant-stock">'+inlineField('stock',v.sku,v.stock)+'</td><td>'+inlineField('min',v.sku,v.min)+'</td>'+
     (i===0?'<td'+span+'><button type="button" class="product-value" data-product-popover="'+e(p.id)+'" aria-haspopup="dialog">'+e(p.status)+' <span aria-hidden="true">▾</span></button></td>'+
       '<td'+span+'><div class="product-row-actions"><button type="button" class="btn outline small" data-expand-product="'+e(p.id)+'" aria-expanded="false" aria-controls="product-fields-'+e(p.id)+'">Expand</button>'+
       '<button type="button" class="btn outline small" data-product-drawer="'+e(p.id)+'">Details</button>'+link(editHref(p,params),'Full editor','text-link')+'</div></td>':'')+'</tr>').join('')+
-    '<tr class="product-expanded" id="product-fields-'+e(p.id)+'" hidden><td colspan="8"><form class="form-stack" data-product-edit="row" data-sku="'+e(p.sku)+'">'+
+    '<tr class="product-expanded" id="product-fields-'+e(p.id)+'" hidden><td colspan="7"><form class="form-stack" data-product-edit="row" data-sku="'+e(p.sku)+'">'+
     '<h3>Variant and inventory</h3><div class="field-grid">'+field('Variant name','variantName',p.variants[0].name,'required maxlength="60"')+
     field('Stock on hand','stock',p.variants[0].stock,'type="number" min="0" max="1000000" step="1" required')+
     field('Minimum quantity','min',p.variants[0].min,'type="number" min="1" max="100000" step="1" required')+'</div>'+productEditActions()+'</form></td></tr>';
@@ -239,7 +237,6 @@ export function productDetailsEditor(p) {
     field('Product name','productName',p.name,'required maxlength="500"')+
     field('Brand','brand',p.brand,'required maxlength="70"')+
     '<label>Description<textarea name="description" rows="4" maxlength="1000">'+e(p.description)+'</textarea></label>'+
-    field('Search keywords','keywords',p.keywords,'maxlength="300"')+
     field('R2 image URL','image',p.image,'maxlength="350" placeholder="https://…"')+productEditActions()+'</form>';
 }
 export function productPriceEditor(rows) {
@@ -276,31 +273,23 @@ export function updateInlineStatus(id,status) {
   if(!['Published','Draft','Archived'].includes(status)) return 'Choose a valid status.';
   p.status=status;save();
 }
-function variantFields(v={},i=0,p={},allowRemove=true) {
-  return '<fieldset class="variant-fields"><legend>Variant '+(i+1)+'</legend>'+(allowRemove?'<button type="button" class="btn outline small variant-remove" data-remove-variant aria-label="Delete variant '+(i+1)+'">Delete variant</button>':'')+'<input type="hidden" name="oldSku" value="'+e(v.sku??'')+'">'+
-    field('Name','variantName',v.name??'','required maxlength="60"')+
-    field('Variant SKU','variantSku',v.sku??'','required maxlength="32" pattern="[A-Za-z0-9_&#92;x2D]+"')+
-    field('Price (SGD)','variantPrice',v.price===undefined?'':(v.price/100).toFixed(2),'type="number" min="0" max="99999" step="0.01" required')+
-    field('Stock','variantStock',v.stock??'','type="number" min="0" max="1000000" step="1" required')+
-    field('Minimum qty','variantMin',v.min??'','type="number" min="1" max="100000" step="1" required')+
-    '<div class="variant-image-field"><span data-variant-photo>'+photo(p,'thumb',v)+'</span>'+
-    field('Variant image URL','variantImage',v.image??'','maxlength="350" placeholder="https://…"')+'</div></fieldset>';
-}
 export function productEditor(id,params=new URLSearchParams()) {
   const existing=findProduct(id);
   if(id!=='new'&&!existing) return empty('Product not found','Return to the product list.',go('/admin/products','View products','btn primary'));
   const p=existing??{sku:'',name:'',brand:'',category:'others',status:'Draft',description:'',keywords:'',image:'',original:'',r2:'',variants:[]};
   const back=href('/admin/products',Object.fromEntries(params));
-  return link(back,'← Products','text-link')+heading(existing?'Edit product':'Add product',existing?e(p.sku):'Enter details and at least one variant.')+
-    '<form id="product-editor" data-id="'+e(existing?.id??'')+'" class="form-stack editor"><section class="panel form-stack"><h2>Product information</h2>'+(existing?productLabel(p,'<b>'+e(p.name)+'</b>'):'')+'<div class="field-grid">'+
+  return link(back,'← Products','text-link')+heading(existing?'Edit product':'Add product',existing?e(p.sku):'')+
+    '<form id="product-editor" data-id="'+e(existing?.id??'')+'" class="form-stack editor"><section class="panel form-stack"><h2>Product information</h2>'+'<div data-editor-photo>'+photo(p,'thumb')+'</div>'+'<div class="field-grid">'+
     field('Product name','name',p.name,'required maxlength="500"')+field('Brand','brand',p.brand,'required maxlength="70"')+
-    field('Parent SKU','sku',p.sku,'required maxlength="32" pattern="[A-Za-z0-9_&#92;x2D]+" '+(existing?'readonly':''))+
+    field('SKU','sku',p.sku,'required maxlength="32" pattern="[A-Za-z0-9_&#92;x2D]+" '+(existing?'readonly':''))+
     '<label>Category<select name="category">'+cats(p.category)+'</select></label><label>Status<select name="status">'+opts(['Draft','Published','Archived'],p.status)+'</select></label>'+
-    '<label class="check-label featured-field"><input type="checkbox" name="featured"'+checked(p.featured)+'> Feature on homepage</label></div>'+
+    '<label class="check-label featured-field"><input type="checkbox" name="featured"'+checked(p.featured)+'> Feature on homepage</label>'+
+    (existing?'':field('Type','variantName','','required maxlength="60"')+
+      field('Price (SGD)','variantPrice','','type="number" min="0.01" max="99999" step="0.01" required')+
+      field('Stock','variantStock',0,'type="number" min="0" max="1000000" step="1" required')+
+      field('Minimum order quantity','variantMin',1,'type="number" min="1" max="100000" step="1" required'))+'</div>'+
     '<label>Description<textarea name="description" rows="3" maxlength="1000">'+e(p.description)+'</textarea></label>'+
-    field('Search keywords','keywords',p.keywords,'maxlength="300" placeholder="English names, 中文 keywords, common abbreviations"')+
     field('R2 image URL','image',p.image,'maxlength="350" placeholder="https://…"')+'</section>'+
-    '<section class="panel form-stack"><div class="section-title"><h2>Listing, stock and price</h2></div><p class="subtle">Each SKU is one listing. Enter the same SKU in both fields.</p><div id="variant-fields">'+(p.variants.length?p.variants:[{name:'',sku:'',price:0,stock:0,min:1,image:''}]).slice(0,1).map((v,i)=>variantFields(v,i,p,false)).join('')+'</div></section>'+
     '<div class="button-row"><button class="btn primary">Save product</button>'+link(back,'Back to products','btn outline')+'<button type="button" class="btn outline" data-discard-draft hidden>Discard draft</button></div><p class="subtle" data-draft-status role="status"></p>'+productEditStatus()+'</form>';
 }
 function ordersTable(rows,filters,eligible) {
@@ -424,15 +413,7 @@ export function adminPage(page,id,params,accountSettings='') {
 }
 export function refreshEditorPhotos(form) {
   const p=Object.fromEntries(new FormData(form));
-  for(const preview of form.querySelectorAll('[data-variant-photo]')) {
-    preview.innerHTML=photo(p,'thumb',{image:preview.parentElement.querySelector('input').value});
-  }
-}
-export function extraVariant() {
-  const fields=document.querySelector('#variant-fields');
-  if(fields.children.length>=15) return 'You can add up to 15 variants per product.';
-  fields.insertAdjacentHTML('beforeend',variantFields({name:''},fields.children.length,Object.fromEntries(new FormData(fields.closest('form')))));
-  fields.lastElementChild.querySelector('[name=variantName]').focus();
+  form.querySelector('[data-editor-photo]').innerHTML=photo(p,'thumb');
 }
 export function couponEditor(code) {
   const c=state.coupons.find(row=>row.code===code)??{code:'',type:'percent',amount:5,min:0,active:true};
