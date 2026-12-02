@@ -384,7 +384,7 @@ function render({scroll=false,refreshProductEditor=false}={}) {
   const gate=showAdminGate?{route:location.hash, account:auth.account?.id, body}:null;
   // Keep the form mounted when a background refresh leaves the route and session unchanged.
   if(!gate||gate.route!==renderedAdminGate?.route||gate.account!==renderedAdminGate.account||gate.body!==renderedAdminGate.body)
-    app.innerHTML=admin?body:shopFrame(body,params.get('q')??'',{showAdminLink:key!=='account',showDeliveryThreshold:storefrontDeliveryLoaded});
+    app.innerHTML=admin?body:shopFrame(body,params.get('q')??'',{showDeliveryThreshold:storefrontDeliveryLoaded});
   renderedAdminGate=gate;
   if(!admin)trackTraffic('visit');
   const heading=app.querySelector('h1');
