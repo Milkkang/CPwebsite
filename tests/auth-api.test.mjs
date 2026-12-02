@@ -294,3 +294,24 @@ test('verification resend uses the confirmation URL and reports upstream failure
   assert.equal((await resend()).status,202);
  });
 });
+
+test('admin catalog continues past the first thousand SKUs in SKU order',async()=>{
+ const cookie='__Host-cvm-session='+'a'.repeat(64);
+ const products=Array.from({length:1001},(_,i)=>({id:'SKU-'+String(i).padStart(4,'0')}));
+ const cursors=[];
+ await mocked(async url=>{
+  if(url.includes('resolve_web_session'))return Response.json({account,isAdmin:true});
+  const {pathname,searchParams}=new URL(url);
+  assert.equal(pathname,'/rest/v1/products');
+  assert.equal(searchParams.get('order'),'id.asc');
+  const cursor=searchParams.get('id');
+  cursors.push(cursor);
+  const start=cursor?products.findIndex(product=>'gt.'+product.id===cursor)+1:0;
+  return Response.json(products.slice(start,start+Number(searchParams.get('limit'))));
+ },async()=>{
+  const response=await run('/api/admin/products',undefined,{cookie});
+  assert.equal(response.status,200);
+  assert.deepEqual((await response.json()).products,products);
+  assert.deepEqual(cursors,[null,'gt.SKU-0499','gt.SKU-0999']);
+ });
+});

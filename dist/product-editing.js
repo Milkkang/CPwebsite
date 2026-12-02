@@ -39,7 +39,6 @@ function editPayload(mode,form,product) {
   if(mode==='details'){
     text('brand','brand',70,true);
     text('description','description',1000);
-    text('keywords','keywords',300);
     if(value('image')!==(product.image??'')){
       if(!imageUrl(value('image')))throw Error('Enter a valid HTTPS product image URL.');
       fields.image_url=fields.r2_image_url=value('image');
@@ -212,7 +211,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
     const id=form.dataset.id||'new';
     const key=draftKey(owner,id);
     const version=findProduct(id)?.version??0;
-    full={form,key,owner,version,original:valuesOf(form)};
+    full={form,key,owner,version};
     try{
       const draft=JSON.parse(sessionStorage.getItem(key));
       if(!draft?.values)return;
@@ -247,8 +246,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
     try{
       const payload=fullPayload(form,new FormData(form));
       setBusy(edit,true);
-      const stock=form.dataset.id&&String(payload.stock)===edit.original.variantStock?undefined:payload.stock;
-      await writeProduct(payload.sku,edit.version,payload.fields,stock);
+      await writeProduct(payload.sku,edit.version,payload.fields,payload.stock);
       discardDraft(edit);
       if(full!==edit||account()!==owner)return;
       const back=form.querySelector('a.btn').getAttribute('href');

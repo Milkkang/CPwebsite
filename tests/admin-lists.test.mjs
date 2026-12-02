@@ -27,6 +27,8 @@ test('products show only selected page rows and preserve filters in pagination',
    const html=adminPage('products',undefined,new URLSearchParams({size}));
    assert.equal((html.match(/class="product-row-start"/g)||[]).length,size);
    assert.match(html,/Products per page/);
+   assert.doesNotMatch(html,/<th[^>]*>Variant<\/th>/);
+   assert.match(html,/colspan="7"/);
   }
   const html=adminPage('products',undefined,new URLSearchParams('size=30&page=2&status=Published&q=Fixture'));
   assert.match(html,/Showing 31–60 of 125 products/);assert.match(html,/page=3/);assert.match(html,/status=Published/);

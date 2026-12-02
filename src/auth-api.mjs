@@ -159,7 +159,20 @@ export async function handleAuth(request,env) {
    return result({count:r.data});
   }
   if(path==='/api/admin/products'){
-   if(read){const rows=await db(env,'products?select=id,sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,stock,reserved_quantity,available_quantity,min_quantity,version&order=id.asc&limit=1000');return result({products:rows.data});}
+   if(read){
+    const products=[],limit=500;
+    const query=new URLSearchParams({
+     select:'id,sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,stock,reserved_quantity,available_quantity,min_quantity,version',
+     order:'id.asc',limit:String(limit)
+    });
+    while(true){
+     const rows=await db(env,'products?'+query);
+     products.push(...rows.data);
+     if(rows.data.length<limit)break;
+     query.set('id','gt.'+rows.data.at(-1).id);
+    }
+    return result({products});
+   }
    const data=await bodyJSON(request);
    if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.sku)||!Number.isSafeInteger(data.version)||data.version<0||
       !data.fields||Array.isArray(data.fields)||typeof data.fields!=='object'||
