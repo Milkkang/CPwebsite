@@ -263,7 +263,8 @@ export async function handleCommerce(request,env){
     const prior=existing.data.filter(refund=>refund.metadata?.order_id===data.orderId);
     if(prior.length>1)throw new ApiError(409,'REFUND_UNVERIFIED','Refund reconciliation requires administrator review.');
     const refund=prior[0]??await stripe(env,'refunds',new URLSearchParams({payment_intent:op.intent,amount:String(op.amount),'metadata[order_id]':data.orderId}),'refund/'+data.orderId);
-    if((live&&refund.livemode!==true)||refund.payment_intent!==op.intent||refund.amount!==op.amount||refund.currency!==op.currency||!/^re_/.test(refund.id??''))throw new ApiError(409,'REFUND_UNVERIFIED','The refund could not be verified. Retry this same operation.');
+    // Stripe Refund has no livemode field. The original PaymentIntent above verifies the mode.
+    if(refund.payment_intent!==op.intent||refund.amount!==op.amount||refund.currency!==op.currency||!/^re_/.test(refund.id??''))throw new ApiError(409,'REFUND_UNVERIFIED','The refund could not be verified. Retry this same operation.');
     if(refund.status!=='succeeded')throw new ApiError(409,'REFUND_PENDING','The refund is not complete. Retry this same operation later.');
     provider=refund.id;
    }else{
