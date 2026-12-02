@@ -30,16 +30,16 @@ test('address list labels the default and offers selection only for other addres
  assert.ok(html.includes('>Set default</button>'));assert.equal(html.includes('Press +'),false);
 });
 
-test('the account page has no admin shortcut, including for administrator profiles',async()=>{
+test('the storefront footer has no admin shortcut, including for administrator profiles',async()=>{
  const {auth,profilePanel}=await import('../dist/auth.js');
  const {shopFrame}=await import('../dist/shop.js');
  const previous={...auth};
  try{
   Object.assign(auth,{account:{name:'QA Admin'},isAdmin:true});
-  const html=shopFrame(profilePanel(),'',{showAdminLink:false});
+  const html=shopFrame(profilePanel());
   assert.match(html,/id="auth-profile"/);
   assert.doesNotMatch(html,/href="#\/admin(?:[/?"])/);
-  assert.match(shopFrame(''),/href="#\/admin"/);
+  assert.doesNotMatch(shopFrame(''),/href="#\/admin(?:[/?"])/);
  }finally{Object.assign(auth,previous);}
 });
 
