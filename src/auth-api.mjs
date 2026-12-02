@@ -51,7 +51,15 @@ export async function bodyJSON(request,maxBytes=8192) {
 
 function field(data,key,min,max) {const value=data[key];if(typeof value!=='string'||value.length<min||value.length>max||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value))bad();return value;}
 function email(data,key='email') {const value=field(data,key,3,254).trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))bad('Enter a valid email address.');return value;}
-function password(data){return field(data,'password',12,128);}
+function password(data){
+ const value=data.password;
+ if(typeof value!=='string'||value.length<6||value.length>12||/[^A-Za-z0-9]/.test(value)||!/[A-Za-z]/.test(value)||!/[0-9]/.test(value))
+  bad('Use 6–12 characters with only English letters and numbers, including at least one of each.');
+ return value;
+}
+function emailUnavailable(status){
+ return new ApiError(status===429?429:503,'EMAIL_UNAVAILABLE',status===429?'Too many email requests. Wait before trying again.':'Unable to send email now. Try again later.');
+}
 async function limit(request,env,scope,identity='') {
  const key=await hash(env.SUPABASE_SECRET_KEY+'|'+scope+'|'+(request.headers.get('CF-Connecting-IP')??'unknown')+'|'+identity);
  const r=await db(env,'rpc/consume_auth_limit',{method:'POST',body:{p_key:key,p_limit:scope==='login'?20:5,p_seconds:900}});
@@ -91,10 +99,22 @@ export async function handleAuth(request,env) {
   if(rows.data?.[0])try{await upstream(env,'/auth/v1/logout?scope=local',{method:'POST',token:await decrypt(rows.data[0].access_token_encrypted,env),allowFailure:true});}catch{/* Local session already revoked. No credential details are logged. */}}
   return result({ok:true},sessionCookie(''));}
  if(['/api/auth/signup','/api/auth/login','/api/auth/recover','/api/auth/resend'].includes(path)&&!read){
-  const data=await bodyJSON(request),address=email(data);await limit(request,env,path.endsWith('/login')?'login':'email',address);
+  const data=await bodyJSON(request),address=email(data);
+  const signup=path.endsWith('/signup'),newPassword=signup?password(data):undefined;
+  await limit(request,env,path.endsWith('/login')?'login':'email',address);
   if(path.endsWith('/login')){const pass=field(data,'password',1,128);const r=await upstream(env,'/auth/v1/token?grant_type=password',{method:'POST',body:{email:address,password:pass},allowFailure:true});if(!r.ok)throw new ApiError(r.status===429?429:401,'SIGN_IN_FAILED','Email or password is incorrect, or the email is not verified.');return result({ok:true},await establish(env,r.data,false));}
-  if(path.endsWith('/signup')){const pass=password(data);const name=field(data,'name',1,80).trim();const r=await upstream(env,'/auth/v1/signup?redirect_to='+encodeURIComponent('https://cpvaluemart.com/auth/confirm'),{method:'POST',body:{email:address,password:pass,data:{display_name:name}},allowFailure:true});if(!r.ok)throw new ApiError(r.status===429?429:400,'SIGNUP_FAILED','Unable to register. Check your details or request another verification email.');}
-  else {const reset=path.endsWith('/recover');const r=await upstream(env,reset?'/auth/v1/recover?redirect_to='+encodeURIComponent('https://cpvaluemart.com/auth/reset'):'/auth/v1/resend',{method:'POST',body:reset?{email:address}:{email:address,type:'signup'},allowFailure:true});if(!r.ok&&r.status!==400)throw new ApiError(r.status===429?429:503,'EMAIL_UNAVAILABLE','Unable to send email now. Try again later.');}
+  if(signup){
+   const name=field(data,'name',1,80).trim();
+   const r=await upstream(env,'/auth/v1/signup?redirect_to='+encodeURIComponent('https://cpvaluemart.com/auth/confirm'),{method:'POST',body:{email:address,password:newPassword,data:{display_name:name}},allowFailure:true});
+   if(r.status===429||r.status>=500)throw emailUnavailable(r.status);
+   if(!r.ok)throw new ApiError(400,'SIGNUP_FAILED','Unable to register. Check your details or request another verification email.');
+  }else{
+   const reset=path.endsWith('/recover');
+   const endpoint=reset?'/auth/v1/recover':'/auth/v1/resend';
+   const callback=reset?'https://cpvaluemart.com/auth/reset':'https://cpvaluemart.com/auth/confirm';
+   const r=await upstream(env,endpoint+'?redirect_to='+encodeURIComponent(callback),{method:'POST',body:reset?{email:address}:{email:address,type:'signup'},allowFailure:true});
+   if(!r.ok)throw emailUnavailable(r.status);
+  }
   return result({ok:true,message:'If this address is eligible, an email will arrive shortly. Check your inbox and spam folder.'},undefined,202);
  }
  if(path==='/api/auth/verify'&&!read){const data=await bodyJSON(request);const tokenHash=field(data,'token_hash',32,512);if(!/^[A-Za-z0-9_-]+$/.test(tokenHash)||!['email','recovery'].includes(data.type))bad();await limit(request,env,'verify');

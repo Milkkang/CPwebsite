@@ -225,7 +225,7 @@ test('wrong current password keeps the website session and never updates the pas
   if(options.method==='DELETE'&&url.includes('server_sessions'))deleted=true;
   throw Error('Unexpected request');
  },async()=>{
-  const r=await run('/api/auth/password',{currentPassword:'incorrect',password:'new-password-1234'},{cookie});
+  const r=await run('/api/auth/password',{currentPassword:'incorrect',password:'new123'},{cookie});
   assert.equal(r.status,400);assert.equal((await r.json()).error.code,'CURRENT_PASSWORD_INCORRECT');
   assert.equal(r.headers.get('set-cookie'),null);assert.equal(changed,false);assert.equal(deleted,false);
   assert.equal((await run('/api/admin/access',undefined,{cookie})).status,403);
@@ -241,13 +241,56 @@ test('correct current password updates it and revokes website sessions',async()=
   if(url.includes('/auth/v1/logout')){loggedOut=true;return Response.json({});}
   if(url.includes('server_sessions')&&options.method==='DELETE'){deleted=true;return Response.json([]);}
   if(url.includes('server_sessions'))return Response.json([{access_token_encrypted:encrypted}]);
-  if(url.includes('/auth/v1/user')&&options.method==='PUT'){changed=true;assert.equal(JSON.parse(options.body).password,'new-password-1234');return Response.json({id:userId});}
+  if(url.includes('/auth/v1/user')&&options.method==='PUT'){changed=true;assert.equal(JSON.parse(options.body).password,'new123');return Response.json({id:userId});}
   throw Error('Unexpected request');
  },async()=>{
-  const r=await run('/api/auth/password',{currentPassword:'old-password',password:'new-password-1234'},{cookie});
+  const r=await run('/api/auth/password',{currentPassword:'old-password',password:'new123'},{cookie});
   assert.equal(r.status,200);assert.ok(r.headers.get('set-cookie').includes('Max-Age=0'));
   assert.equal(changed,true);assert.equal(deleted,true);assert.equal(loggedOut,true);
   assert.equal((await run('/api/auth/session',undefined,{cookie})).status,200);
   assert.equal((await (await run('/api/auth/session',undefined,{cookie})).json()).account,null);
+ });
+});
+
+test('registration accepts passwords of 6–12 ASCII letters and digits with both required',async()=>{
+ const forwarded=[];
+ await mocked(async(url,options)=>{
+  if(url.includes('consume_auth_limit'))return Response.json(true);
+  assert.equal(new URL(url).pathname,'/auth/v1/signup');
+  forwarded.push(JSON.parse(options.body).password);
+  return Response.json({});
+ },async()=>{
+  const signup=password=>run('/api/auth/signup',{name:'Test',email:account.email,password});
+  for(const password of ['Abc123','abcdef123456'])assert.equal((await signup(password)).status,202);
+  for(const password of ['Ab123','Abcdef1234567','abcdef','123456','abc12!','éabc12',' abc12','abc123\n']){
+   const response=await signup(password);
+   assert.equal(response.status,400);
+   assert.equal((await response.json()).error.code,'INVALID_INPUT');
+  }
+  assert.deepEqual(forwarded,['Abc123','abcdef123456']);
+ });
+});
+
+test('verification resend uses the confirmation URL and reports upstream failures safely',async()=>{
+ let upstreamStatus=400;
+ await mocked(async(url,options)=>{
+  if(url.includes('consume_auth_limit'))return Response.json(true);
+  const endpoint=new URL(url);
+  assert.equal(endpoint.pathname,'/auth/v1/resend');
+  assert.equal(endpoint.searchParams.get('redirect_to'),'https://cpvaluemart.com/auth/confirm');
+  assert.deepEqual(JSON.parse(options.body),{email:account.email,type:'signup'});
+  return Response.json({msg:'internal mail detail'},{status:upstreamStatus});
+ },async()=>{
+  const resend=()=>run('/api/auth/resend',{email:account.email});
+  for(const [status,expected] of [[400,503],[429,429],[500,503]]){
+   upstreamStatus=status;
+   const response=await resend();
+   assert.equal(response.status,expected);
+   const {error}=await response.json();
+   assert.equal(error.code,'EMAIL_UNAVAILABLE');
+   assert.doesNotMatch(error.message,/internal mail detail/);
+  }
+  upstreamStatus=200;
+  assert.equal((await resend()).status,202);
  });
 });
