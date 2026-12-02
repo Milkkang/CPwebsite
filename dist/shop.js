@@ -44,8 +44,9 @@ export function productLabel(p, content, variant) {
 }
 export function orderItemLabel(item,showRating=false) {
   const p=findProduct(item.productId)??{name:item.name};
-  const v=p.variants?.find(v=>v.sku===item.sku);
-  return productLabel(p,'<b>'+e(item.name)+'</b><small>'+e(item.option)+' × '+item.qty+'</small>'+(showRating&&item.review?'<small>Rated '+e(item.review.rating)+'/5</small>':''),v);
+  const variant=p.variants?.find(v=>v.sku===item.sku);
+  const image=imageUrl(item.image)||variant?.image;
+  return productLabel(p,'<b>'+e(item.name)+'</b><small>'+e(item.option)+' × '+item.qty+'</small>'+(showRating&&item.review?'<small>Rated '+e(item.review.rating)+'/5</small>':''),{image});
 }
 export const orderItemsPreview = (items,{showRating=false}={}) => '<ul class="item-previews">'+items.map(item=>'<li>'+orderItemLabel(item,showRating)+'</li>').join('')+'</ul>';
 const logo=()=>go('/','<span class="mark" aria-hidden="true"></span><span>CP <b>Value Mart</b></span>','logo');

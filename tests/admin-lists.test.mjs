@@ -89,3 +89,18 @@ test('customer order value uses paid live sales and the order link filters by ex
   assert.doesNotMatch(orders,/CVM-OTHER/);
  } finally {state.adminOrders=previous;}
 });
+
+test('order thumbnails use the saved order image when the SKU is outside the loaded catalog',()=>{
+ const previous={products:state.products,adminOrders:state.adminOrders};
+ try {
+  state.products=[];
+  const item={productId:'OUTSIDE-ADMIN-PAGE',sku:'OUTSIDE-ADMIN-PAGE',name:'Order item',option:'Standard',qty:3,price:100,image:'https://media.example.invalid/snapshot.jpg'};
+  state.adminOrders=[{id:'CVM-1',date:'2026-12-02',name:'QA',status:'Cancelled',items:[item],totals:{total:300}}];
+  assert.ok(adminPage('orders',undefined,new URLSearchParams()).includes('<img src="'+item.image+'"'));
+  assert.ok(adminPage('orders','CVM-1',new URLSearchParams()).includes('<img src="'+item.image+'"'));
+  delete item.image;
+  const catalogImage='https://media.example.invalid/catalog.jpg';
+  state.products=[{id:item.productId,name:item.name,variants:[{sku:item.sku,image:catalogImage}]}];
+  assert.ok(adminPage('orders',undefined,new URLSearchParams()).includes('<img src="'+catalogImage+'"'));
+ }finally{Object.assign(state,previous);}
+});
