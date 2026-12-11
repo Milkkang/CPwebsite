@@ -1,6 +1,12 @@
 import {state,cash,escape as e,categories,categoryName,productPrice,cartLines,totals,matching,imageUrl,statusList,findProduct,buyerOrders,pendingReviewItems,homepageSettings} from './store.js';
+import {isPublicCatalogPath,routePath} from './storefront-routes.js';
 
-export const href = (path, params={}) => '#'+path+(Object.keys(params).length ? '?'+new URLSearchParams(params) : '');
+export function href(path, params={}) {
+  const destination=routePath(path,params);
+  if(isPublicCatalogPath(path)) return destination;
+  // The admin editor uses these same-document hashes to restore its list and draft state.
+  return (/^\/admin(?:\/|$)/.test(path)?'#':'/#')+destination;
+}
 export const link = (path,label,klass='') => '<a class="'+klass+'" href="'+e(path)+'">'+label+'</a>';
 export const go = (path,label,klass='') => link(href(path),label,klass);
 export const badge = (status,label=status) => '<span class="badge status-'+status.toLowerCase().replaceAll(' ','-')+'">'+e(label)+'</span>';
@@ -27,7 +33,8 @@ function imagePlaceholder(p) {
   return '<span class="photo-fallback '+category[3]+'" title="Image unavailable" aria-hidden="true"><span class="pack"><span>'+category[2]+'</span><b>'+e(p.brand)+'</b></span></span>';
 }
 export function photo(p, style='', variant, reference) {
-  const sources=[...new Set((reference===undefined?[variant?.image,p.r2,p.image]:[reference]).map(imageUrl).filter(Boolean))];
+  const sources=[...new Set((reference===undefined?[variant?.image,p.r2,p.image]:[reference]).map(imageUrl).filter(Boolean)
+    .map(src=>src.startsWith('assets/')?'/'+src:src))];
   const label=p.name||'Product image';
   const classes='photo '+style;
   const card=style==='card-photo';
@@ -55,10 +62,12 @@ export function shopFrame(body, query='', {showDeliveryThreshold=false}={}) {
   return '<div class="topline"><span>CP VALUE MART</span><span>Singapore delivery'+(showDeliveryThreshold?' · Free from '+cash(state.settings.threshold):'')+'</span></div>'+
     '<header class="shop-head"><div class="wrap head-inner">'+logo()+
     '<form class="search" id="search-form">'+icon('search')+'<input name="q" aria-label="Search products" type="search" placeholder="Search products, brands or SKU" value="'+e(query)+'" maxlength="100"><button>Search</button></form>'+
-    '<nav class="top-actions" aria-label="Account and shopping"><a class="header-saved" href="#/saved" title="Saved Items" aria-label="Saved Items">'+icon('heart')+'<span aria-hidden="true">Saved Items</span></a><a href="#/account" title="My account" aria-label="My account">'+icon('user')+'</a><a class="bag-link" href="#/cart" aria-label="Basket, '+items+' items">'+icon('bag')+'<span>Basket</span><b>'+items+'</b></a></nav></div>'+
+    '<nav class="top-actions" aria-label="Account and shopping"><a class="header-saved" href="/#/saved" title="Saved Items" aria-label="Saved Items">'+icon('heart')+'<span aria-hidden="true">Saved Items</span></a><a href="/#/account" title="My account" aria-label="My account">'+icon('user')+'</a><a class="bag-link" href="/#/cart" aria-label="Basket, '+items+' items">'+icon('bag')+'<span>Basket</span><b>'+items+'</b></a></nav></div>'+
     '<nav class="category-nav wrap" aria-label="Main categories">'+go('/shop','Shop all')+categories.map(([id,name])=>go('/category/'+id,e(name))).join('')+'</nav></header>'+
     '<main id="main" class="wrap main">'+body+'</main>'+
-    '<footer><div class="wrap footer-inner"><section>'+logo()+'<p>Everyday essentials for Singapore homes.</p></section><section><h3>Shop</h3>'+go('/shop','All products')+go('/offers','Offers')+'</section><section><h3>Helpful Links</h3>'+go('/terms','Terms &amp; Conditions')+go('/privacy','Privacy Policy')+go('/payment','Payment')+go('/delivery','Shipping')+go('/returns','Return &amp; Exchange')+'</section><section><h3>Customer care</h3>'+go('/contact','Contact us')+go('/faq','FAQs')+go('/about','About us')+'</section></div><div class="wrap footer-bottom">CP Value Mart · Singapore · SGD</div></footer>';
+    '<footer><div class="wrap footer-inner"><section>'+logo()+'<p>Everyday essentials for Singapore homes.</p></section><section><h3>Shop</h3>'+go('/shop','All products')+go('/offers','Offers')+
+    link('/guides/household-cleaning-checklist','Household cleaning checklist')+link('/guides/personal-care-restock','Personal care restock guide')+
+    '</section><section><h3>Helpful Links</h3>'+go('/terms','Terms &amp; Conditions')+go('/privacy','Privacy Policy')+go('/payment','Payment')+go('/delivery','Shipping')+go('/returns','Return &amp; Exchange')+'</section><section><h3>Customer care</h3>'+go('/contact','Contact us')+go('/faq','FAQs')+go('/about','About us')+'</section></div><div class="wrap footer-bottom">CP Value Mart · Singapore · SGD</div></footer>';
 }
 const categoryIcon = id => {
   const paths = {
@@ -130,7 +139,7 @@ export function catalog(path,params,id='',remote) {
   const paging=remote?{size:remote.pagination.pageSize,pages:remote.pagination.totalPages,page:remote.pagination.page,start:(remote.pagination.page-1)*remote.pagination.pageSize}:catalogPagination(params,rows.length);
   const title=q?'Search results':id?categoryName(id):'All products';
   return crumb(e(title))+'<div class="page-title"><h1>'+e(title)+'</h1><p>'+total+' product'+(total===1?'':'s')+(q?' for “'+e(q)+'”':'')+'</p></div>'+
-    '<div class="filters"><label>Category <select id="category-filter"><option value="#/shop">All categories</option>'+
+    '<div class="filters"><label>Category <select id="category-filter"><option value="'+href('/shop')+'">All categories</option>'+
     categories.map(([cat,name])=>'<option value="'+e(href('/category/'+cat,q?{q}:{}))+'"'+selected(cat,id)+'>'+e(name)+'</option>').join('')+'</select></label>'+
     '<form id="catalog-filters" data-path="'+e(path)+'"><input type="hidden" name="q" value="'+e(q)+'"><label>Brand <select name="brand"><option value="">All brands</option>'+
     brands.map(b=>'<option'+selected(b,brand)+'>'+e(b)+'</option>').join('')+'</select></label><label>Sort by <select name="sort">'+
@@ -142,7 +151,8 @@ export function detail(p, params, relatedProducts=state.products) {
   const v=p.variants.find(v=>v.sku===params.get('sku'))??p.variants[0], available=v.stock>=v.min;
   const related=relatedProducts.filter(x=>x.id!==p.id&&x.status==='Published'&&x.category===p.category).slice(0,4);
   return crumb(go('/category/'+p.category,e(categoryName(p.category))),e(p.name))+
-    '<section class="detail">'+photo(p,'detail-photo',v)+'<div class="detail-copy"><div class="overline">'+e(p.brand)+'</div><h1>'+e(p.name)+'</h1><p class="detail-price">'+cash(v.price)+'</p><p>'+e(p.description)+'</p>'+
+    '<section class="detail">'+photo(p,'detail-photo',v)+'<div class="detail-copy"><div class="overline">'+e(p.brand)+'</div><h1>'+e(p.name)+'</h1><p class="detail-price">'+cash(v.price)+'</p>'+
+    (v.min>1?'<p class="subtle">'+cash(v.price*v.min)+' minimum for '+v.min+'</p>':'')+'<p>'+e(p.description)+'</p>'+
     (p.variants.length>1?'<fieldset><legend>Pack size</legend><div class="variant-row">'+p.variants.map(row=>'<span class="variant-choice">'+photo(p,'variant-thumb',row)+link(href('/product/'+p.id,{sku:row.sku}),e(row.name),'btn '+(row.sku===v.sku?'chosen':'outline'))+'</span>').join('')+'</div></fieldset>':'')+
     '<p class="stock-note">'+(available?v.stock+' in stock · Minimum '+v.min:'Currently unavailable')+' <span>SKU '+e(v.sku)+'</span></p>'+
     (!state.account?'<div class="button-row">'+link(href('/account',{next:'/product/'+p.id+'?sku='+encodeURIComponent(v.sku)}),'Sign in to add to basket','btn primary')+'<button type="button" class="btn outline" data-save="'+e(p.id)+'" aria-pressed="'+state.saved.includes(p.id)+'">'+icon('heart')+' '+(state.saved.includes(p.id)?'Saved':'Save')+'</button></div>':

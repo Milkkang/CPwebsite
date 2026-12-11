@@ -4,6 +4,40 @@ import { readFile } from 'node:fs/promises';
 import miniflare from 'miniflare';
 const { Miniflare, Response: RuntimeResponse, convertV4MiniflareOptions } = miniflare;
 
+test('real Workers runtime renders public canonical product pages and the sitemap', async () => {
+  const origin = 'https://tfrfkvkjmaqnpxdhxumr.supabase.co';
+  const product = { sku:'TEST-1', name:'Fixture cleaning refill', brand:'Fixture', status:'Published',
+    price_cents:299, currency:'SGD', available_quantity:8, min_quantity:3, image_url:'https://example.invalid/refill.webp' };
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules:true,
+    script:await readFile('.cloudflare/output/v1/workers/default/bundle/index.js','utf8'),
+    compatibilityDate:'2026-11-17',
+    bindings:{SUPABASE_URL:origin,SUPABASE_PUBLISHABLE_KEY:'sb_publishable_runtime_fixture'},
+    serviceBindings:{ASSETS:async request => {
+      assert.equal(new URL(request.url).pathname, '/');
+      return new RuntimeResponse(await readFile('dist/index.html','utf8'), {headers:{'Content-Type':'text/html'}});
+    }},
+    outboundService:async request => {
+      const url = new URL(request.url);
+      assert.equal(url.origin, origin);
+      assert.equal(request.headers.get('apikey'), 'sb_publishable_runtime_fixture');
+      const rows = url.pathname.endsWith('/categories') ? [{id:'home-cleaning', name:'Home Cleaning'}] : [product];
+      return new RuntimeResponse(JSON.stringify(rows), {headers:{'Content-Type':'application/json'}});
+    }
+  }));
+  try {
+    const page = await mf.dispatchFetch('https://cpvaluemart.com/product/TEST-1?utm_source=fixture');
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /rel="canonical" href="https:\/\/cpvaluemart\.com\/product\/TEST-1"/);
+    assert.match(html, /"price":"8\.97"/);
+    const sitemap = await mf.dispatchFetch('https://cpvaluemart.com/sitemap.xml');
+    assert.equal(sitemap.status, 200);
+    assert.match(sitemap.headers.get('Content-Type'), /application\/xml/);
+    assert.match(await sitemap.text(), /<loc>https:\/\/cpvaluemart\.com\/product\/TEST-1<\/loc>/);
+  } finally { await mf.dispose(); }
+});
+
 test('real Workers runtime can read Supabase and refuses upstream redirects', async () => {
   const origin='https://tfrfkvkjmaqnpxdhxumr.supabase.co';
   const calls=[];

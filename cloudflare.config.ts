@@ -23,7 +23,7 @@ export default defineConfig(({ isPreview }) => ({
       TRANSACTIONAL_EMAIL_FROM: bindings.text('CP Value Mart <orders@notify.cpvaluemart.com>'),
       TRANSACTIONAL_EMAIL_REPLY_TO: bindings.text('orders@notify.cpvaluemart.com')
     },
-    assets: { runWorkerFirst: ['/api', '/api/*', '/auth/confirm', '/auth/reset'], notFoundHandling: '404-page' },
+    assets: { runWorkerFirst: ['/api', '/api/*', '/auth/confirm', '/auth/reset', '/product/*', '/category/*', '/guides/*', '/sitemap.xml', '/merchant-listings.tsv'], notFoundHandling: '404-page' },
     observability: { enabled: true, redactQueryString: true,
       logs: { enabled: true, invocationLogs: false }, traces: { enabled: false } }
   }
