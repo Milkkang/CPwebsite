@@ -93,10 +93,16 @@ test('admin order loading includes email audit status and a controlled resend ac
 });
 
 test('public storefront copy removes preview wording and directs enquiries to customer care',()=>{
- const html=shopFrame(['faq','terms','privacy','delivery','contact'].map(info).join(''));
- assert.doesNotMatch(html,/\b(test|sandbox|demo|demonstration)\b/i);
- assert.match(html,/mailto:hello@cpvaluemart\.com/);
- assert.doesNotMatch(html,/contact-form/);
+ const previous=state.settings;
+ state.settings={...previous,support:'old-address@example.invalid'};
+ try {
+  const html=shopFrame(['faq','terms','privacy','delivery','returns','contact'].map(info).join(''));
+  assert.doesNotMatch(html,/\b(test|sandbox|demo|demonstration)\b/i);
+  assert.doesNotMatch(html,/old-address@example\.invalid|contact-form/);
+  assert.match(info('contact'),/mailto:sales@cpvaluemart\.com/);
+  assert.match(info('returns'),/mailto:sales@cpvaluemart\.com/);
+  assert.match(info('delivery'),/3–5 working days.*2–3 working days.*1–2 working days.*Monday to Friday.*4 pm Singapore time/);
+ } finally {state.settings=previous;}
 });
 
 test('public page metadata uses storefront copy and starts without sample promotions',async()=>{
