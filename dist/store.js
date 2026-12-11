@@ -46,7 +46,7 @@ function initialStore() {
   const products = splitProducts(catalogProducts);
   return {
     products,orders:[],adminOrders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,searches:{},coupon:'',
-    settings:{shipping:390,threshold:5000,support:'hello@cpvaluemart.com'},
+    settings:{shipping:390,threshold:5000,support:'sales@cpvaluemart.com'},
     coupons:[]
   };
 }
