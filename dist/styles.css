@@ -134,6 +134,11 @@ footer {background:#e9eee7;border-top:1px solid #e0e7de}
 .crumb a {color:#3d6248}
 .page-title {margin:9px 0 24px}
 .page-title p {margin-top:6px}
+.guide-copy {max-width:69ch}
+.guide-copy .page-title p {font-size:1.08rem;margin-top:12px}
+.guide-copy section + section {margin-top:26px}
+.guide-copy section p {margin-top:7px}
+.guide-copy nav {margin-top:26px}
 .filters,.admin-filters {display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:21px}
 .filters form {display:flex;gap:12px;flex-wrap:wrap}
 label {display:grid;gap:6px;font-size:.86rem;font-weight:680;line-height:1.3}

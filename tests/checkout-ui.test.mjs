@@ -16,6 +16,14 @@ test('guests cannot add products to a browser basket',()=>{
  assert.match(cart(),/Sign in to your account/);
 });
 
+test('product detail shows unit and minimum purchase prices when multiple units are required',()=>{
+ const variant={sku:'SKU_1',name:'Standard',price:389,stock:100,min:3};
+ const product={id:variant.sku,name:'Floss',brand:'Brand',category:'oral-care',status:'Published',variants:[variant]};
+ const params=new URLSearchParams();
+ assert.match(detail(product,params,[]),/S\$3\.89[\s\S]*S\$11\.67 minimum for 3/);
+ assert.doesNotMatch(detail({...product,variants:[{...variant,min:1}]},params,[]),/minimum for/);
+});
+
 test('member shopping startup discards legacy guest cart instead of merging it',async()=>{
  const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
  const sync=source.match(/async function syncShopping\(\) \{[\s\S]*?\n\}/)?.[0]??'';
@@ -30,7 +38,8 @@ test('member shopping startup discards legacy guest cart instead of merging it',
 test('guests are sent to sign in instead of saving items locally',async()=>{
  const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
  const handler=source.match(/else if\('save' in data\) \{[\s\S]*?\n  \}/)?.[0]??'';
- assert.match(handler,/return navigate\('\/account',\{next:location\.hash\.slice\(1\)\|\|'\/saved'\}\)/);
+ assert.match(handler,/isPublicCatalogPath\(location\.pathname\)\?location\.pathname\+location\.search/);
+ assert.match(handler,/return navigate\('\/account',\{next\}\)/);
  assert.doesNotMatch(handler,/state\.saved\s*=/);
 });
 

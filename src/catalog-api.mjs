@@ -37,6 +37,8 @@ async function database(env, path, options = {}) {
     throw new ApiError(503, 'CATALOG_UNAVAILABLE', 'Catalog is temporarily unavailable.');
   }
 }
+const publicProductFields = 'id,sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,currency,stock,available_quantity,min_quantity,version';
+
 async function publicOffers(env) {
   if (!env.SUPABASE_SECRET_KEY || env.SUPABASE_URL !== 'https://tfrfkvkjmaqnpxdhxumr.supabase.co')
     throw new ApiError(503, 'CATALOG_UNAVAILABLE', 'Offers are temporarily unavailable.');
@@ -57,6 +59,27 @@ export function catalogRoute(pathname) {
   if (pathname === '/api/offers') return 'offers';
   return null;
 }
+export async function sitemapProducts(env) {
+  const paths = [];
+  const size = 1000;
+  let cursor;
+  for (let batch = 0; batch < 50; batch++) {
+    const params = new URLSearchParams({select:'sku', status:'eq.Published', order:'sku.asc', limit:String(size)});
+    if (cursor) params.set('sku', 'gt.' + cursor);
+    const rows = await database(env, 'products?' + params);
+    paths.push(...rows.map(({sku}) => sku));
+    if (rows.length < size) return paths;
+    cursor = rows.at(-1).sku;
+  }
+  throw new ApiError(503, 'SITEMAP_LIMIT', 'The sitemap needs to be split into smaller files.');
+}
+export async function readPublishedProducts(env, skus) {
+  const rows = await database(env, 'products?' + new URLSearchParams({
+    select:publicProductFields, status:'eq.Published', sku:'in.(' + skus.join(',') + ')'
+  }));
+  const bySku = new Map(rows.map(row => [row.sku, row]));
+  return skus.map(sku => bySku.get(sku)).filter(Boolean);
+}
 export async function readCatalog(request, env, route) {
   const url = new URL(request.url);
   if (!['GET','HEAD'].includes(request.method)) throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
@@ -74,7 +97,7 @@ export async function readCatalog(request, env, route) {
     let sku;
     try { sku = decodeURIComponent(url.pathname.split('/').at(-1)); } catch { fail('Invalid SKU.'); }
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(sku)) fail('Invalid SKU.');
-    const rows = await database(env,'products?' + new URLSearchParams({ select:'id,sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,currency,stock,available_quantity,min_quantity,version',sku:'eq.'+sku,status:'eq.Published',limit:'1' }));
+    const rows = await database(env,'products?' + new URLSearchParams({ select:publicProductFields,sku:'eq.'+sku,status:'eq.Published',limit:'1' }));
     if (!rows.length) throw new ApiError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
     return { product: rows[0] };
   }

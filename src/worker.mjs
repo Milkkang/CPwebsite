@@ -3,6 +3,8 @@ import { ApiError, catalogRoute, readCatalog } from './catalog-api.mjs';
 import { commerceRoute, handleCommerce } from './commerce-api.mjs';
 import { emailRoute, handleEmail, processEmailJobs } from './email-api.mjs';
 import { recordTraffic } from './traffic-api.mjs';
+import { storefrontSearchRoute, handleStorefrontSearch } from './storefront-search.mjs';
+import { merchantFeed } from './merchant-feed.mjs';
 
 function json(body, status, requestId, extra = {}) {
   return new Response(JSON.stringify({ ...body, requestId }), {
@@ -25,6 +27,8 @@ export default {
       response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://pub-aff260a936bf43069b7b2903e0af2f9c.r2.dev data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
       return response;
     }
+    if (pathname === '/merchant-listings.tsv') return merchantFeed(request, env);
+    if (storefrontSearchRoute(pathname)) return handleStorefrontSearch(request, env, ctx);
     if (pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     const requestId = crypto.randomUUID();
     const start = performance.now();
