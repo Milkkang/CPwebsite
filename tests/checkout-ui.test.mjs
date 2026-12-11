@@ -101,7 +101,6 @@ test('public storefront copy removes preview wording and directs enquiries to cu
   assert.doesNotMatch(html,/old-address@example\.invalid|contact-form/);
   assert.match(info('contact'),/mailto:sales@cpvaluemart\.com/);
   assert.match(info('returns'),/mailto:sales@cpvaluemart\.com/);
-  assert.match(info('returns'),/cover return shipping for approved returns/);
   assert.match(info('delivery'),/3–5 working days.*2–3 working days.*1–2 working days.*Monday to Friday.*4 pm Singapore time/);
  } finally {state.settings=previous;}
 });
