@@ -95,7 +95,7 @@ test('admin order loading includes email audit status and a controlled resend ac
 test('public storefront copy removes preview wording and directs enquiries to customer care',()=>{
  const html=shopFrame(['faq','terms','privacy','delivery','contact'].map(info).join(''));
  assert.doesNotMatch(html,/\b(test|sandbox|demo|demonstration)\b/i);
- assert.match(html,/mailto:hello@cpvaluemart\.com/);
+ assert.match(html,/mailto:sales@cpvaluemart\.com/);
  assert.doesNotMatch(html,/contact-form/);
 });
 
