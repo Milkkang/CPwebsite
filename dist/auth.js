@@ -8,23 +8,45 @@ if(['/auth/confirm','/auth/reset'].includes(initial.pathname)) {
  if(initial.searchParams.get('type')===type&&/^[A-Za-z0-9_-]{32,512}$/.test(token_hash??''))callback={type,token_hash};
  history.replaceState(null,'','/#/account?mode='+ (callback?'verify':'invalid'));
 }
-let expiryTimer, refreshRun=0;
+let expiryTimer, refreshRun=0, revision=0, sessionCheck=0;
+export const authRevision=()=>revision;
+function applyIdentity(data){
+ const before=[auth.account?.id,auth.isAdmin,auth.recoveryOnly];
+ Object.assign(auth,data);
+ if(before[0]!==auth.account?.id||before[1]!==auth.isAdmin||before[2]!==auth.recoveryOnly){
+  revision++;addresses=null;addressError='';addressOwner='';
+ }
+}
 const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('cvm-auth'):null;
 export let onAuthChange=()=>{};
 export function setAuthListener(fn){onAuthChange=fn;channel?.addEventListener('message',()=>refreshSession());}
 export async function authRequest(path,data,{signal}={}) {
+ const started=revision,lastCheck=sessionCheck;
  const r=await fetch(path,{signal,method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:data===undefined?{}:{'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
  let body;try{body=await r.json();}catch{throw Error('Account service is unavailable. Please try again.');}
- if(!r.ok){if(r.status===401&&path!=='/api/auth/login'){Object.assign(auth,{account:null,isAdmin:false,recoveryOnly:false});onAuthChange();}const error=Error(body.error?.message??'Request failed. Please try again.');error.code=body.error?.code;throw error;}
+ if(!r.ok){
+  const error=Error(body.error?.message??'Request failed. Please try again.');
+  error.code=body.error?.code;
+  const sessionDenied=r.status===401&&!['/api/auth/login','/api/auth/session'].includes(path);
+  const adminDenied=r.status===403&&error.code==='ADMIN_REQUIRED'&&auth.isAdmin;
+  if(started===revision&&(sessionDenied||adminDenied)){
+   if(lastCheck!==sessionCheck)void refreshSession();
+   else{
+    applyIdentity(sessionDenied?{account:null,isAdmin:false,recoveryOnly:false}:{isAdmin:false});
+    onAuthChange();
+   }
+  }
+  throw error;
+ }
  return body;
 }
 export async function refreshSession() {
- const run=++refreshRun;clearTimeout(expiryTimer);
- try{const data=await authRequest('/api/auth/session');if(run!==refreshRun)return auth;Object.assign(auth,data,{loading:false,error:''});if(data.expiresAt)expiryTimer=setTimeout(refreshSession,Math.max(1000,new Date(data.expiresAt).getTime()-Date.now()+500));}
- catch{if(run!==refreshRun)return auth;Object.assign(auth,{account:null,isAdmin:false,recoveryOnly:false,loading:false,error:'Unable to check your session. Try again.'});}
+ const run=++refreshRun,started=revision;clearTimeout(expiryTimer);
+ try{const data=await authRequest('/api/auth/session');if(run!==refreshRun||started!==revision)return auth;sessionCheck++;applyIdentity({...data,loading:false,error:''});if(data.expiresAt)expiryTimer=setTimeout(refreshSession,Math.max(1000,new Date(data.expiresAt).getTime()-Date.now()+500));}
+ catch{if(run!==refreshRun||started!==revision)return auth;applyIdentity({account:null,isAdmin:false,recoveryOnly:false,loading:false,error:'Unable to check your session. Try again.'});}
  onAuthChange();return auth;
 }
-export async function signOut(){await authRequest('/api/auth/logout',{});Object.assign(auth,{account:null,isAdmin:false,recoveryOnly:false});channel?.postMessage('changed');onAuthChange();}
+export async function signOut(){await authRequest('/api/auth/logout',{});++refreshRun;clearTimeout(expiryTimer);applyIdentity({account:null,isAdmin:false,recoveryOnly:false});channel?.postMessage('changed');onAuthChange();}
 const input=(label,name,type='text',extra='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" '+extra+' required></label>';
 const passwordHelp='Use 6–12 characters with only English letters and numbers, including at least one of each.';
 const newPasswordAttrs='autocomplete="new-password" minlength="6" maxlength="12" pattern="(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6,12}" title="'+passwordHelp+'"';
@@ -74,13 +96,14 @@ export function profilePanel(){return '<section class="panel"><h2>Account detail
 export function passwordPanel(){return '<section class="panel"><h2>Change password</h2><p>'+passwordHelp+' After saving, sign in again with your new password.</p><form id="auth-password" class="form-stack">'+input('Current password','currentPassword','password','autocomplete="current-password" maxlength="128"')+input('New password','password','password',newPasswordAttrs)+input('Confirm new password','confirmPassword','password',newPasswordAttrs)+'<button class="btn primary">Save password</button><p data-auth-status role="status" class="notice" hidden></p></form></section>';}
 let addresses=null,addressError='',addressOwner='';
 export async function loadAddresses(){
- const owner=auth.account?.id;
+ const owner=auth.account?.id, started=revision;
+ if(!owner||auth.recoveryOnly)return;
  try{
   const result=await authRequest('/api/addresses');
-  if(owner!==auth.account?.id)return;
+  if(started!==revision||owner!==auth.account?.id)return;
   addresses=result.addresses;addressError='';
  }catch(error){
-  if(owner!==auth.account?.id)return;
+  if(started!==revision||owner!==auth.account?.id)return;
   addresses=[];addressError=error.message;
  }
  addressOwner=owner;onAuthChange();

@@ -16,7 +16,7 @@ for (const p of products) {
   }
   if (!['Published','Draft','Archived'].includes(p.status)) problems.push(p.sku + ': invalid status');
 }
-const report = { source: 'dist/catalog.js via dist/store.js listing conversion', sourceHash, datasetHash,
+const report = { source: 'scripts/migration/catalog.js via historical listing conversion', sourceHash, datasetHash,
   productGroups: 137, listings: products.length, uniqueSkus: seen.size, duplicateSkus: products.length - seen.size,
   categoryCounts, published: products.filter(p=>p.status==='Published').length,
   priceCents: { min: Math.min(...products.map(p=>p.price_cents)), max: Math.max(...products.map(p=>p.price_cents)) },

@@ -1,5 +1,5 @@
 import {listPage,groupOrders} from './admin-lists.js';
-import {state,save,cash,escape as e,categoryName,categories,updateOrder,imageUrl,findProduct,orderDate,homepageSettings} from './store.js';
+import {state,adminState,cash,escape as e,updateOrder,imageUrl,findAdminProduct,orderDate,adminHomepageSettings} from './store.js';
 import {go,link,href,badge,selected,checked,photo,empty,orderDisplay,productLabel,orderItemsPreview} from './shop.js';
 import {overviewAnalytics,revenueMetric,revenueAnalytics} from './analytics.js';
 
@@ -14,7 +14,8 @@ const field=(label,name,value,options='')=>'<label>'+label+'<input name="'+name+
 const amountInput=(label,name,cents)=>field(label,name,(cents/100).toFixed(2),'type="number" min="0" max="99999" step="0.01" required');
 const moneyToCents=value=>Math.round(Number(value)*100);
 const opts=(values,value)=>values.map(v=>'<option'+selected(v,value)+'>'+e(v)+'</option>').join('');
-const cats=value=>categories.map(([id,name])=>'<option value="'+id+'"'+selected(id,value)+'>'+e(name)+'</option>').join('');
+const categoryName=id=>adminState.categories.find(row=>row[0]===id)?.[1]??'Others';
+const cats=value=>adminState.categories.map(([id,name])=>'<option value="'+id+'"'+selected(id,value)+'>'+e(name)+'</option>').join('');
 const editHref=(p,params)=>href('/admin/products/'+p.id,Object.fromEntries(params));
 
 const periods=[
@@ -50,7 +51,7 @@ function revenueSelection(params,today=orderDate()) {
   const custom=requested==='custom'&&!dateError;
   const range=custom?'custom':periods.some(([key])=>key===requested)?requested:'1m';
   const period=custom?{from,to}:orderPeriod(range,today);
-  const orders=state.adminOrders.filter(o=>o.date>=period.from&&o.date<=period.to).sort((a,b)=>b.date.localeCompare(a.date));
+  const orders=adminState.orders.filter(o=>o.date>=period.from&&o.date<=period.to).sort((a,b)=>b.date.localeCompare(a.date));
   return {range,period,orders,dateError};
 }
 const orderRevenue=order=>order.livePayment&&order.paymentStatus==='paid'&&order.status!=='Cancelled'?order.totals.total:0;
@@ -76,11 +77,11 @@ function revenuePage(params) {
 }
 function simulatedSalesCalendar(params){
  const currentYear=Number(orderDate().slice(0,4));
- const years=[...new Set([currentYear,...state.adminOrders.map(o=>Number(o.date.slice(0,4)))])].filter(Number.isSafeInteger).sort((a,b)=>b-a);
+ const years=[...new Set([currentYear,...adminState.orders.map(o=>Number(o.date.slice(0,4)))])].filter(Number.isSafeInteger).sort((a,b)=>b-a);
  const requested=Number(params.get('year'));
  const year=years.includes(requested)?requested:currentYear;
  const monthNames=Array.from({length:12},(_,i)=>new Intl.DateTimeFormat('en-SG',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(year,i,1))));
- const paid=state.adminOrders.filter(o=>!o.livePayment&&o.paymentStatus==='paid'&&o.status!=='Cancelled'&&o.date.startsWith(String(year)));
+ const paid=adminState.orders.filter(o=>!o.livePayment&&o.paymentStatus==='paid'&&o.status!=='Cancelled'&&o.date.startsWith(String(year)));
  const byDay=new Map();
  for(const order of paid){const day=byDay.get(order.date)??{count:0,total:0};day.count++;day.total+=order.totals.total;byDay.set(order.date,day);}
  const months=monthNames.map((name,index)=>{
@@ -99,20 +100,20 @@ function overview(params) {
   const metric=params.get('metric')??'sales';
   const filters={range,metric};
   const {from,to}=orderPeriod(range);
-  const periodOrders=state.adminOrders.filter(o=>o.date>=from&&o.date<=to);
+  const periodOrders=adminState.orders.filter(o=>o.date>=from&&o.date<=to);
   const valid=periodOrders.filter(o=>o.livePayment&&o.paymentStatus==='paid'&&o.status!=='Cancelled');
-  const traffic=state.traffic?.filter(row=>row.day>=from&&row.day<=to)??[];
+  const traffic=adminState.traffic?.filter(row=>row.day>=from&&row.day<=to)??[];
   return heading('Overview','',go('/admin/products/new','Add product','btn primary'))+
     '<div class="period-control"><nav class="period-options" aria-label="Order date range">'+periods.map(([key,label])=>
       '<a class="btn small '+(key===range?'chosen':'outline')+'" href="'+e(href('/admin',{...filters,range:key}))+'"'+(key===range?' aria-current="true"':'')+'>'+label+'</a>'
     ).join('')+'</nav><p class="subtle">'+(from===to?to:from+' to '+to)+'</p></div>'+
     overviewAnalytics({from,to},filters,valid,metric,traffic)+
     '<div class="section-title admin-section"><h2>Website traffic</h2><span class="subtle">Singapore time</span></div>'+
-    (state.traffic===null?'<div class="panel"><p role="status">Traffic counts are temporarily unavailable. '+e(state.trafficError??'')+'</p></div>':
+    (adminState.traffic===null?'<div class="panel"><p role="status">Traffic counts are temporarily unavailable. '+e(adminState.trafficError??'')+'</p></div>':
       table(['Date','Visitor sessions','Add-to-cart sessions'],traffic.slice().sort((a,b)=>b.day.localeCompare(a.day)).map(row=>'<tr><td>'+e(row.day)+'</td><td>'+Number(row.visit_sessions)+'</td><td>'+Number(row.cart_sessions)+'</td></tr>').join('')||'<tr><td colspan="3">Tracking has started; no visits recorded in this period yet.</td></tr>'))+salesTables(valid)+
     '<div class="section-title admin-section"><h2>Quick actions</h2></div><div class="quick-grid">'+go('/admin/products','Manage products and images ↗','panel')+link(href('/admin/products',{low:'1'}),'Review low stock ↗','panel')+go('/admin/search','Inspect search terms ↗','panel')+'</div>';
 }
-const productSearch = (q='',mode='') => state.products.filter(p=>{
+const productSearch = (q='',mode='') => adminState.products.filter(p=>{
   const text=[p.name,p.brand,p.sku,categoryName(p.category),...p.variants.map(v=>v.sku)].join(' ').toLowerCase();
   return text.includes(q.toLowerCase())&&(!mode||p.status===mode);
 });
@@ -138,7 +139,7 @@ function orderStage(order){
 function ordersPage(params){
  const archived=params.get('view')==='archive';
  const q=params.get('q')??'',status=archived?'':params.get('status')??'';
- const orderSource=archived?state.archivedOrders:state.adminOrders;
+ const orderSource=archived?adminState.archivedOrders:adminState.orders;
  const customer=params.get('customer')??'';
  const from=params.get('from')??'',to=params.get('to')??'';
  const dateError=from||to?revenueDateError(from,to):'';
@@ -187,7 +188,7 @@ function productList(params) {
   const rows=productSearch(q,status).map(p=>({p,variants:low?p.variants.filter(v=>v.stock<=5):p.variants}))
     .filter(row=>row.variants.length);
   const paging=listPage(params,rows.length),pagination=listPagination('/admin/products',params,paging,rows.length,'Products');
-  return heading('Products',rows.length+' of '+state.products.length+' products',
+  return heading('Products',rows.length+' of '+adminState.products.length+' products',
     '<button class="btn outline" data-export="products">Export CSV</button><button class="btn outline" data-export="template">Import template</button><label class="btn outline">Import CSV / Excel<input type="file" id="import-csv" accept=".csv,.xlsx" hidden></label>'+link(href('/admin/products/new',Object.fromEntries(params)),'Add product','btn primary'))+
     '<form class="admin-filters" id="admin-filter" data-path="/admin/products">'+field('Find product','q',q,'placeholder="Name, brand or SKU"')+
     '<label>Status<select name="status"><option value="">All statuses</option>'+opts(['Published','Draft','Archived'],status)+'</select></label>'+
@@ -254,7 +255,7 @@ export function productPriceEditor(rows) {
     '<button type="button" class="btn outline small" data-cancel-product>Cancel</button></div>'+productEditStatus()+'</form>';
 }
 export function updateInlineProduct(kind,sku,value) {
-  const row=state.products.find(p=>p.variants.some(v=>v.sku===sku));
+  const row=adminState.products.find(p=>p.variants.some(v=>v.sku===sku));
   if(!row) return 'Product no longer exists.';
   const variant=row.variants.find(v=>v.sku===sku);
   const text=String(value).trim();
@@ -271,16 +272,15 @@ export function updateInlineProduct(kind,sku,value) {
     if(!/^\d+$/.test(text)||min<1||min>100000) return 'Enter a valid minimum quantity.';
     variant.min=min;
   } else return 'Unknown field.';
-  save();
 }
 export function updateInlineStatus(id,status) {
-  const p=findProduct(id);
+  const p=findAdminProduct(id);
   if(!p) return 'Product no longer exists.';
   if(!['Published','Draft','Archived'].includes(status)) return 'Choose a valid status.';
-  p.status=status;save();
+  p.status=status;
 }
 export function productEditor(id,params=new URLSearchParams()) {
-  const existing=findProduct(id);
+  const existing=findAdminProduct(id);
   if(id!=='new'&&!existing) return empty('Product not found','Return to the product list.',go('/admin/products','View products','btn primary'));
   const p=existing??{sku:'',name:'',brand:'',category:'others',status:'Draft',description:'',keywords:'',image:'',original:'',r2:'',variants:[]};
   const back=href('/admin/products',Object.fromEntries(params));
@@ -303,27 +303,27 @@ function ordersTable(rows,filters,eligible) {
   if(eligible)headers.unshift('Select');
   return table(headers,rows.map(o=>'<tr>'+
     (eligible?'<td>'+(o.backendId&&eligible(o)?'<input type="checkbox" data-select-order value="'+e(o.backendId)+'" aria-label="Select '+e(o.id)+'">':'')+'</td>':'')+
-    '<td><b>'+e(o.id)+'</b></td><td>'+e(o.name)+'</td><td>'+orderItemsPreview(o.items)+'</td><td>'+e(o.date)+'</td><td>'+badge(o.paymentStatus==='refunded'?'Refunded':o.status)+'</td><td>'+cash(o.totals.total)+'</td><td>'+link(href('/admin/orders/'+o.id,filters),'Open ↗','text-link')+'</td></tr>').join(''));
+    '<td><b>'+e(o.id)+'</b></td><td>'+e(o.name)+'</td><td>'+orderItemsPreview(o.items,findAdminProduct)+'</td><td>'+e(o.date)+'</td><td>'+badge(o.paymentStatus==='refunded'?'Refunded':o.status)+'</td><td>'+cash(o.totals.total)+'</td><td>'+link(href('/admin/orders/'+o.id,filters),'Open ↗','text-link')+'</td></tr>').join(''));
 }
 function orderEditor(id,params) {
-  const archived=state.archivedOrders.find(o=>o.id===id);
+  const archived=adminState.archivedOrders.find(o=>o.id===id);
   const {origin,...filters}=Object.fromEntries(params);
   if(archived){
     const status=archived.paymentStatus==='refunded'?'Refunded':archived.status;
     const payment=archived.livePayment?'Stripe live-mode checkout':'Simulated checkout';
     const title='Archived test order · '+payment+' · '+archived.date;
     return link(href('/admin/orders',{...filters,view:'archive'}),'← Archived test orders','text-link')+
-      heading(e(archived.id),title)+orderDisplay(archived)+
+      heading(e(archived.id),title)+orderDisplay(archived,{lookup:findAdminProduct})+
       '<p>Order status '+badge(status)+'</p>';
   }
-  const o=state.adminOrders.find(o=>o.id===id);
+  const o=adminState.orders.find(o=>o.id===id);
   const back=href(origin==='revenue'?'/admin/revenue':origin==='orders'?'/admin/orders':'/admin',filters);
   if(!o) return empty('Order not found','Return to the order list.',link(back,'View orders','btn primary'));
   const emailJobs=o.emailJobs??[];
   const emailPanel='<section class="panel"><h2>Transactional email</h2>'+(o.livePayment?'':'<p class="subtle">Only approved recipients can receive simulated order emails.</p>')+''+
     (emailJobs.length?'<div class="table-wrap"><table><thead><tr><th>Type</th><th>Status</th><th>Recipient</th><th>Attempts</th><th></th></tr></thead><tbody>'+emailJobs.map(job=>
       '<tr><td>'+e((job.kind==='test_refund'?'refund':job.kind.replaceAll('_',' ')))+'</td><td>'+badge(job.status)+'</td><td>'+e(job.recipient)+'</td><td>'+e(job.attempts)+'</td><td>'+(['failed','bounced'].includes(job.status)?'<button type="button" class="btn small outline" data-resend-email="'+e(job.id)+'">Resend</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p>No email task has been queued for this order.</p>')+'</section>';
-  return link(back,origin==='revenue'?'← Revenue order history':origin==='orders'?'← Orders':'← Overview orders','text-link')+heading(e(o.id),(o.livePayment?'':'Simulated payment · ')+e(o.date))+'<div class="two-col">'+orderDisplay(o)+
+  return link(back,origin==='revenue'?'← Revenue order history':origin==='orders'?'← Orders':'← Overview orders','text-link')+heading(e(o.id),(o.livePayment?'':'Simulated payment · ')+e(o.date))+'<div class="two-col">'+orderDisplay(o,{lookup:findAdminProduct})+
     '<div class="form-stack"><section class="panel"><h2>Delivery address</h2>'+(o.postal?'<p class="address-text">'+e(o.deliveryName||o.name)+'<br>'+e(o.address)+'<br>Singapore '+e(o.postal)+'</p>':'<p>Delivery details unavailable.</p>')+'<p>'+e(o.email)+'</p></section>'+
     '<form class="panel form-stack" id="order-editor" data-order="'+e(id)+'"><h2>Fulfilment</h2><label>Status<select name="status" '+(o.paymentStatus!=='paid'||o.status==='Cancelled'?'disabled':'')+'>'+opts(o.status==='Processing'?['Processing','Shipped']:o.status==='Shipped'?['Shipped','Delivered']:[o.status],o.status)+'</select></label>'+
     field('Courier tracking number','tracking',o.tracking,'maxlength="50" '+(o.status==='Cancelled'?'readonly':''))+
@@ -332,7 +332,7 @@ function orderEditor(id,params) {
 }
 function couponPage() {
   return heading('Coupons','Create and manage codes for the storefront.','<button class="btn primary" data-edit-coupon="">Add coupon</button>')+
-    table(['Code','Type','Value','Min. subtotal','Status',''],state.coupons.map(c=>{
+    table(['Code','Type','Value','Min. subtotal','Status',''],adminState.coupons.map(c=>{
       const code=e(c.code);
       return '<tr><td><b>'+code+'</b></td><td>'+e(c.type==='shipping'?'Free delivery':c.type==='fixed'?'Fixed discount':'Percentage')+'</td><td>'+(c.type==='shipping'?'—':c.type==='fixed'?cash(c.amount):c.amount+'%')+'</td><td>'+cash(c.min)+'</td><td>'+badge(c.active?'Active':'Inactive')+'</td><td>'+
         '<button class="btn small outline" data-edit-coupon="'+code+'">Edit</button> '+
@@ -341,7 +341,7 @@ function couponPage() {
 }
 function customersPage() {
   const customers=new Map();
-  for(const o of state.adminOrders) {
+  for(const o of adminState.orders) {
     const c=customers.get(o.email)??{name:o.name,email:o.email,orders:0,spend:0};
     c.orders++;
     c.spend+=orderRevenue(o);
@@ -365,18 +365,18 @@ function salesTables(orders) {
   const days=[...revenue.entries()].sort(([a],[b])=>b.localeCompare(a));
   const top=[...products.values()].sort((a,b)=>b.units-a.units||b.total-a.total).slice(0,10);
   return '<div class="section-title admin-section"><h2>Daily sales</h2></div>'+table(['Date','Orders','Sales total'],days.map(([date,day])=>'<tr><td>'+e(date)+'</td><td>'+day.orders+'</td><td>'+cash(day.total)+'</td></tr>').join('')||'<tr><td colspan="3">No sales recorded.</td></tr>')+
-    '<div class="section-title admin-section"><h2>Top products by units</h2></div>'+table(['Product','Units','Merchandise subtotal'],top.map(p=>'<tr><td>'+productLabel(findProduct(p.id)??p,e(p.name))+'</td><td>'+p.units+'</td><td>'+cash(p.total)+'</td></tr>').join('')||'<tr><td colspan="3">No products sold.</td></tr>');
+    '<div class="section-title admin-section"><h2>Top products by units</h2></div>'+table(['Product','Units','Merchandise subtotal'],top.map(p=>'<tr><td>'+productLabel(findAdminProduct(p.id)??p,e(p.name))+'</td><td>'+p.units+'</td><td>'+cash(p.total)+'</td></tr>').join('')||'<tr><td colspan="3">No products sold.</td></tr>');
 }
 function searchPage() {
-  const rows=Object.entries(state.searches).sort((a,b)=>b[1].count-a[1].count);
+  const rows=Object.entries(adminState.searches).sort((a,b)=>b[1].count-a[1].count);
   return heading('Search insights','Shared storefront searches; rate limited and excluding email-like terms.')+
     table(['Search term','Searches','No results'],rows.map(([q,n])=>'<tr><td>'+e(q)+'</td><td>'+n.count+'</td><td>'+n.misses+'</td></tr>').join('')||'<tr><td colspan="3">No searches recorded. Try the storefront search.</td></tr>');
 }
 function homepagePage() {
-  const c=homepageSettings();
-  const destinations=['/shop','/offers','/categories',...categories.map(([id])=>'/category/'+id)];
+  const c=adminHomepageSettings();
+  const destinations=['/shop','/offers','/categories',...adminState.categories.map(([id])=>'/category/'+id)];
   const destination=(label,name,value)=>'<label>'+label+'<select name="'+name+'">'+destinations.map(path=>'<option value="'+e(path)+'"'+selected(path,value)+'>'+e(path==='/shop'?'All products':path==='/offers'?'Offers':path==='/categories'?'All categories':categoryName(path.split('/').at(-1)))+'</option>').join('')+'</select></label>';
-  const products=state.products.filter(p=>p.status==='Published');
+  const products=adminState.products.filter(p=>p.status==='Published');
   return heading('Homepage','Edit the hero banner and choose the categories shown below it.',go('/','View homepage ↗','btn outline'))+
     '<form id="homepage-form" class="form-stack editor">'+
     '<section class="panel form-stack"><h2>Hero banner</h2>'+field('Small heading','eyebrow',c.eyebrow,'maxlength="100"')+
@@ -384,7 +384,7 @@ function homepagePage() {
     field('Main button text','primaryLabel',c.primaryLabel,'required maxlength="50"')+destination('Main button destination','primaryPath',c.primaryPath)+
     field('Second button text (leave blank to hide)','secondaryLabel',c.secondaryLabel,'maxlength="50"')+destination('Second button destination','secondaryPath',c.secondaryPath)+'</div>'+
     '<h3>Banner products</h3><p class="subtle">Choose up to three published products. Leave all three on Automatic to use homepage favourites.</p>'+[0,1,2].map(i=>'<label>Product '+(i+1)+'<select name="heroProductId"><option value="">Automatic</option>'+products.map(p=>'<option value="'+e(p.id)+'"'+selected(p.id,c.heroProductIds[i])+'>'+e(p.sku+' · '+p.name)+'</option>').join('')+'</select></label>').join('')+'</section>'+
-    '<section class="panel form-stack"><h2>Homepage categories</h2>'+field('Section heading','categoryTitle',c.categoryTitle,'required maxlength="100"')+'<p class="subtle">Only checked categories appear below the banner. Uncheck all to hide this section.</p><div class="field-grid homepage-category-options">'+categories.map(([id,name])=>'<label class="check-label"><input type="checkbox" name="categoryId" value="'+e(id)+'"'+checked(c.categoryIds.includes(id))+'>'+e(name)+'</label>').join('')+'</div></section><div class="button-row"><button class="btn primary">Save homepage</button>'+go('/','View homepage','btn outline')+'</div></form>';
+    '<section class="panel form-stack"><h2>Homepage categories</h2>'+field('Section heading','categoryTitle',c.categoryTitle,'required maxlength="100"')+'<p class="subtle">Only checked categories appear below the banner. Uncheck all to hide this section.</p><div class="field-grid homepage-category-options">'+adminState.categories.map(([id,name])=>'<label class="check-label"><input type="checkbox" name="categoryId" value="'+e(id)+'"'+checked(c.categoryIds.includes(id))+'>'+e(name)+'</label>').join('')+'</div></section><div class="button-row"><button class="btn primary">Save homepage</button>'+go('/','View homepage','btn outline')+'</div></form>';
 }
 export function saveHomepage(values) {
   const text=(name)=>String(values.get(name)??'').trim();
@@ -392,22 +392,22 @@ export function saveHomepage(values) {
   const next=Object.fromEntries(Object.entries(limits).map(([key])=>[key,text(key)]));
   if(!next.title||!next.primaryLabel||!next.categoryTitle) return 'Enter the main heading, main button text and category heading.';
   if(Object.entries(limits).some(([key,max])=>next[key].length>max)) return 'One of the text fields is too long.';
-  const destinations=new Set(['/shop','/offers','/categories',...categories.map(([id])=>'/category/'+id)]);
+  const destinations=new Set(['/shop','/offers','/categories',...adminState.categories.map(([id])=>'/category/'+id)]);
   for(const key of ['primaryPath','secondaryPath']) {
     next[key]=text(key);
     if(!destinations.has(next[key])) return 'Choose a valid button destination.';
   }
   const ids=values.getAll('categoryId');
-  if(ids.some(id=>!categories.some(([known])=>id===known))) return 'Choose a valid category.';
+  if(ids.some(id=>!adminState.categories.some(([known])=>id===known))) return 'Choose a valid category.';
   next.categoryIds=[...new Set(ids)];
   next.heroProductIds=[...new Set(values.getAll('heroProductId').filter(Boolean))];
-  if(next.heroProductIds.length>3||next.heroProductIds.some(id=>findProduct(id)?.status!=='Published')) return 'Choose up to three published banner products.';
-  state.settings.homepage=next;save();
+  if(next.heroProductIds.length>3||next.heroProductIds.some(id=>findAdminProduct(id)?.status!=='Published')) return 'Choose up to three published banner products.';
+  adminState.settings.homepage=next;
 }
 function settingsPage(accountSettings) {
   return heading('Settings','Delivery rules apply immediately to the storefront.')+
-    '<form class="panel form-stack narrow" id="settings-form"><h2>Singapore delivery</h2>'+amountInput('Standard delivery charge (SGD)','shipping',state.settings.shipping)+
-    amountInput('Free delivery threshold (SGD)','threshold',state.settings.threshold)+'<button class="btn primary">Save settings</button></form>'+
+    '<form class="panel form-stack narrow" id="settings-form"><h2>Singapore delivery</h2>'+amountInput('Standard delivery charge (SGD)','shipping',adminState.settings.shipping)+
+    amountInput('Free delivery threshold (SGD)','threshold',adminState.settings.threshold)+'<button class="btn primary">Save settings</button></form>'+
     accountSettings;
 }
 export function adminPage(page,id,params,accountSettings='') {
@@ -431,7 +431,7 @@ export function refreshEditorPhotos(form) {
   form.querySelector('[data-editor-photo]').innerHTML=photo(p,'thumb');
 }
 export function couponEditor(code) {
-  const c=state.coupons.find(row=>row.code===code)??{code:'',type:'percent',amount:5,min:0,active:true};
+  const c=adminState.coupons.find(row=>row.code===code)??{code:'',type:'percent',amount:5,min:0,active:true};
   return '<form class="form-stack" id="coupon-editor" data-code="'+e(code)+'"><h2 id="dialog-title">'+(code?'Edit coupon':'Add coupon')+'</h2>'+
     field('Code','code',c.code,'required maxlength="24" pattern="[A-Za-z0-9_&#92;x2D]+" '+(code?'readonly':''))+
     '<label>Discount type<select name="type"><option value="percent"'+selected(c.type,'percent')+'>Percentage</option><option value="fixed"'+selected(c.type,'fixed')+'>Fixed SGD amount</option><option value="shipping"'+selected(c.type,'shipping')+'>Free delivery</option></select></label>'+
@@ -440,16 +440,15 @@ export function couponEditor(code) {
 }
 export function storeCoupon(form,values) {
   const type=values.get('type'), code=values.get('code').toUpperCase(), number=Number(values.get('amount'));
-  const current=state.coupons.find(c=>c.code===code);
+  const current=adminState.coupons.find(c=>c.code===code);
   if(current&&!form.dataset.code) return 'A coupon with this code already exists.';
   if(type==='percent'&&(number<=0||number>100||!Number.isInteger(number))) return 'Enter a whole percentage from 1 to 100.';
   if(type==='fixed'&&number<=0) return 'Enter a discount greater than zero.';
   const value={code,type,amount:type==='fixed'?moneyToCents(number):type==='percent'?number:0,min:moneyToCents(values.get('min')),active:values.has('active')};
-  if(current) Object.assign(current,value); else state.coupons.push(value);
-  save();
+  if(current) Object.assign(current,value); else adminState.coupons.push(value);
 }
 export function storeProduct(form,values) {
-  const p=findProduct(form.dataset.id), sku=values.get('sku').trim().toUpperCase();
+  const p=findAdminProduct(form.dataset.id), sku=values.get('sku').trim().toUpperCase();
   const image=values.get('image').trim();
   if(image&&!imageUrl(image)) return 'Enter a valid HTTPS image URL.';
   if(!sku||!values.get('name').trim()||!values.get('brand').trim()) return 'Product name, brand and parent SKU are required.';
@@ -463,8 +462,8 @@ export function storeProduct(form,values) {
   if(!variants.length) return 'Add at least one variant.';
   if(variants.some(v=>!v.name)) return 'Every variant needs a name.';
   if(variants.some(v=>!/^[A-Z0-9_-]{1,32}$/.test(v.sku)||!Number.isSafeInteger(v.price)||v.price<0||!Number.isInteger(v.stock)||v.stock<0||!Number.isInteger(v.min)||v.min<1)) return 'Enter a valid SKU, price, stock and minimum quantity for every variant.';
-  if(new Set(variants.map(v=>v.sku)).size!==variants.length || state.products.some(x=>x!==p&&x.variants.some(v=>variants.some(row=>row.sku===v.sku)))) return 'Every variant needs a unique SKU.';
-  if(p?.variants.some(old=>!variants.some(v=>v.sku===old.sku)&&[...state.adminOrders,...state.archivedOrders].some(o=>o.items.some(item=>item.sku===old.sku)))) return 'A variant used in an order cannot be deleted or have its SKU changed.';
+  if(new Set(variants.map(v=>v.sku)).size!==variants.length || adminState.products.some(x=>x!==p&&x.variants.some(v=>variants.some(row=>row.sku===v.sku)))) return 'Every variant needs a unique SKU.';
+  if(p?.variants.some(old=>!variants.some(v=>v.sku===old.sku)&&[...adminState.orders,...adminState.archivedOrders].some(o=>o.items.some(item=>item.sku===old.sku)))) return 'A variant used in an order cannot be deleted or have its SKU changed.';
   const baseName=values.get('name').trim(), oldOption=p?.variants[0]?.name;
   const name=p&&oldOption&&baseName.endsWith(' · '+oldOption)?baseName.slice(0,-(' · '+oldOption).length):baseName;
   const description=values.get('description').trim();
@@ -479,26 +478,24 @@ export function storeProduct(form,values) {
       keywords:[values.get('keywords').trim(),variant.name].filter(Boolean).join(' '),image:variantImage,
       original:variant.image||image||p?.original||'',r2:variant.image||image||p?.r2||'',variants:[variant]};
   });
-  const index=p?state.products.indexOf(p):state.products.length;
-  state.products.splice(index,p?1:0,...next);
+  const index=p?adminState.products.indexOf(p):adminState.products.length;
+  adminState.products.splice(index,p?1:0,...next);
   if(p) {
     const validSkus=new Set(next.map(x=>x.sku));
     for(const old of p.variants) if(!validSkus.has(old.sku)) delete state.cart[old.sku];
     state.saved=state.saved.map(id=>id===p.id?next[0].id:id);
     state.recentlyViewed=(state.recentlyViewed??[]).map(item=>item.id===p.id?{id:next[0].id,sku:next[0].sku}:item);
   }
-  save();
 }
 export function saveFulfilment(form,values,shipItem=false) {
-  const o=state.adminOrders.find(o=>o.id===form.dataset.order);
+  const o=adminState.orders.find(o=>o.id===form.dataset.order);
   if(!o) return 'Order not found.';
   if(shipItem&&o.status!=='Processing') return 'Only orders awaiting shipment can be shipped.';
   return updateOrder(o,shipItem?'Shipped':values.get('status'),values.get('tracking').trim());
 }
 export function saveSettings(values) {
-  state.settings.shipping=moneyToCents(values.get('shipping'));
-  state.settings.threshold=moneyToCents(values.get('threshold'));
-  save();
+  adminState.settings.shipping=moneyToCents(values.get('shipping'));
+  adminState.settings.threshold=moneyToCents(values.get('threshold'));
 }
 const columns=['sku','name','brand','category','status','featured','description','keywords','image','original','r2','variant_sku','variant_name','price','stock','min','variant_image'];
 const exportRows = products => products.flatMap(p=>p.variants.map(v=>[p.sku,p.name,p.brand,p.category,p.status,p.featured,p.description,p.keywords,p.image,p.original,p.r2,v.sku,v.name,(v.price/100).toFixed(2),v.stock,v.min,v.image??'']));
@@ -520,9 +517,9 @@ export function exportRevenueReport(params) {
     amount(o.totals.subtotal),amount(o.totals.shipping),amount(o.totals.discount),amount(o.totals.total),amount(orderRevenue(o))]);
   download('cp-value-mart-revenue-'+period.from+'_to_'+period.to+'.csv',[header,...rows]);
 }
-export function exportData(kind,products=state.products) {
+export function exportData(kind,products=adminState.products) {
   if(kind==='template') return download('cp-value-mart-import-template.csv',[columns,['CP-900','Sample body wash','Sample Brand','personal-care','Draft',false,'Sample product','body wash','','','', 'CP-900-01','Standard','6.90',20,1,'']]);
-  if(kind==='orders') return download('cp-value-mart-orders.csv',[['order','date','name','status','tracking','total_sgd'],...state.adminOrders.map(o=>[o.id,o.date,o.name,o.status,o.tracking,(o.totals.total/100).toFixed(2)])]);
+  if(kind==='orders') return download('cp-value-mart-orders.csv',[['order','date','name','status','tracking','total_sgd'],...adminState.orders.map(o=>[o.id,o.date,o.name,o.status,o.tracking,(o.totals.total/100).toFixed(2)])]);
   download('cp-value-mart-products.csv',[columns,...exportRows(products)]);
 }
 export function parseCsv(text) {
@@ -550,14 +547,14 @@ export function prepareProductImport(text) {
   if(!header||!rows.length) throw Error('The CSV contains no products.');
   const required=['sku','name','brand','category','variant_sku','variant_name','price','stock','min'];
   if(required.some(col=>!header.includes(col))||new Set(header).size!==header.length) throw Error('Use the CSV template so the required columns are present.');
-  const next=structuredClone(state.products), touched=new Set(), seenVariants=new Set();
+  const next=structuredClone(adminState.products), touched=new Set(), seenVariants=new Set();
   for(const [i,row] of rows.entries()) {
     const input=Object.fromEntries(header.map((key,j)=>[key,(row[j]??'').trim()]));
     const sku=input.sku.toUpperCase(), variantSku=input.variant_sku.toUpperCase();
     const price=Number(input.price), units=Number(input.stock), min=Number(input.min);
     if(row.length!==header.length||required.some(col=>!input[col])||
       ![sku,variantSku].every(s=>/^[A-Z0-9_-]{1,32}$/.test(s))||
-      !categories.some(([id])=>id===input.category)||
+      !adminState.categories.some(([id])=>id===input.category)||
       !Number.isFinite(price)||price<0||price>99999||
       !Number.isInteger(units)||units<0||units>100000||
       !Number.isInteger(min)||min<1||min>100000||
@@ -582,18 +579,18 @@ export function prepareProductImport(text) {
   return next.filter(product=>touched.has(product.sku));
 }
 export function bulkUpdate(values) {
-  const ids=values.getAll('id'), action=values.get('action'), rows=state.products.filter(p=>ids.includes(p.id));
+  const ids=values.getAll('id'), action=values.get('action'), rows=adminState.products.filter(p=>ids.includes(p.id));
   if(!rows.length) return 'Select at least one product.';
   if(action==='Export selected') {exportData('products',rows);return 'CSV exported.';}
   const status={'Publish':'Published','Move to draft':'Draft','Archive':'Archived'}[action];
   for(const p of rows) {
     if(status) p.status=status; else p.featured=action==='Feature on homepage';
   }
-  save(); return rows.length+' products updated.';
+  return rows.length+' products updated.';
 }
 
 export function importProducts(text) {
  const products=prepareProductImport(text);
- for(const product of products){const old=state.products.find(p=>p.sku===product.sku);if(old)Object.assign(old,product);else state.products.push(product);}
- save();return products.length;
+ for(const product of products){const old=adminState.products.find(p=>p.sku===product.sku);if(old)Object.assign(old,product);else adminState.products.push(product);}
+ return products.length;
 }

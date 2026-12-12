@@ -1,5 +1,3 @@
-import {catalogProducts} from './catalog.js';
-
 export const categories = [
   ['personal-care','Personal Care','✳','sage'], ['hair-care','Hair Care','✿','lilac'],
   ['oral-care','Oral Care','✦','blue'], ['skin-care','Skin Care','◇','peach'],
@@ -28,55 +26,31 @@ export const homepageDefaults = {
 };
 export const homepageSettings = () => ({...homepageDefaults,...state.settings.homepage});
 
-function splitProducts(products) {
-  return products.flatMap(product => product.variants.map((variant,index) => {
-    if(product.variants.length===1 && product.id===variant.sku) return product;
-    const image=variant.image||product.image;
-    return {
-      ...product,id:variant.sku,sku:variant.sku,
-      name:product.name+' · '+variant.name,
-      description:product.description+' · '+variant.name,
-      keywords:[product.keywords,variant.name].filter(Boolean).join(' '),
-      image,original:image,r2:image,featured:Boolean(product.featured&&index===0),
-      variants:[{...variant}]
-    };
-  }));
+export const state = {
+  products:[],shoppingProducts:[],orders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,coupon:'',
+  settings:{shipping:390,threshold:5000},coupons:[]
+};
+
+function initialAdminState() {
+  return {products:[],categories:[],searches:{},orders:[],archivedOrders:[],traffic:null,trafficError:'',
+    settings:{shipping:0,threshold:0,homepage:{}},coupons:[]};
 }
-function initialStore() {
-  const products = splitProducts(catalogProducts);
-  return {
-    products,orders:[],adminOrders:[],archivedOrders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,searches:{},coupon:'',
-    settings:{shipping:390,threshold:5000},
-    coupons:[]
-  };
+export const adminState=initialAdminState();
+export function clearAdminState(){Object.assign(adminState,initialAdminState());}
+export const findAdminProduct=id=>adminState.products.find(row=>row.id===id);
+export const adminHomepageSettings=()=>({...homepageDefaults,...adminState.settings.homepage});
+
+const legacyStateKeys=['cvm-preview-13m-20261118-v1','cvm-preview-2026-v2'];
+// No fields from the previous store are durable preferences. Coupons belong to the
+// current basket, and shopping and order data are loaded by the authenticated API.
+function clearLegacyState() {
+  try { for(const key of legacyStateKeys)localStorage.removeItem(key); } catch {}
 }
-const key='cvm-preview-13m-20261118-v1';
-export let state;
-try {
-  localStorage.removeItem('cvm-preview-2026-v2');
-  const stored=JSON.parse(localStorage.getItem(key));
-  state=stored?.products && stored?.settings && stored?.orders ? stored : initialStore();
-  if(state.products.some(p=>p.variants.length!==1||p.id!==p.variants[0].sku)) {
-    const oldProducts=state.products;
-    const firstSku=new Map(oldProducts.map(p=>[p.id,p.variants[0]?.sku]));
-    state.products=splitProducts(oldProducts);
-    state.saved=(state.saved??[]).map(id=>firstSku.get(id)??id).filter(Boolean);
-    state.recentlyViewed=(state.recentlyViewed??[]).map(item=>({id:item.sku??firstSku.get(item.id)??item.id,sku:item.sku}));
-    for(const order of state.orders) for(const item of order.items) item.productId=item.sku;
-    save();
-  }
-} catch { state=initialStore(); }
-// Order and account information is scoped to the current signed-in browser session.
-state.account=null;state.orders=[];state.adminOrders=[];state.archivedOrders=[];
-save();
-export function save() {
-  try { localStorage.setItem(key,JSON.stringify({...state,account:null,orders:[],adminOrders:[],archivedOrders:[],
-    ...(state.account?{cart:{},saved:[],recentlyViewed:[]}:{})})); } catch {}
-}
-export function reset() { state=initialStore(); save(); }
-export function findProduct(id) { return state.products.find(p=>p.id===id); }
-export function getVariant(sku) {
-  for (const product of state.products) {
+clearLegacyState();
+export function reset() { state.coupon='';clearLegacyState(); }
+export function findProduct(id) { return state.products.find(p=>p.id===id)??state.shoppingProducts.find(p=>p.id===id); }
+export function getVariant(sku,products=[...state.shoppingProducts,...state.products]) {
+  for (const product of products) {
     const variant=product.variants.find(v=>v.sku===sku);
     if (variant) return {product,variant};
   }
@@ -88,11 +62,10 @@ function cartProblem(row,qty) {
   if(qty>row.variant.stock) return 'Only '+row.variant.stock+' available.';
 }
 export function setCart(sku, qty) {
-  if (!qty) { delete state.cart[sku]; save(); return; }
+  if (!qty) { delete state.cart[sku]; return; }
   const error=cartProblem(getVariant(sku),qty);
   if(error) return error;
   state.cart[sku]=qty;
-  save();
 }
 export function cartLines() {
   return Object.entries(state.cart).map(([sku,qty])=>({sku,qty,...getVariant(sku)}));
@@ -127,7 +100,7 @@ export function makeOrder(fields) {
     })),
     totals:amounts
   };
-  state.orders.unshift(order); state.cart={}; state.coupon=''; save();
+  state.orders.unshift(order); state.cart={}; state.coupon='';
   return {order};
 }
 const AUTO_RECEIPT_DELAY=3*24*60*60*1000;
@@ -144,7 +117,7 @@ export function updateOrder(order,status,tracking,now=Date.now()) {
   if(status==='Shipped'&&order.status!=='Shipped') order.shippedAt=now;
   if(status==='Delivered'&&order.status!=='Delivered') order.receivedAt=now;
   if(status!=='Delivered') delete order.receivedAt;
-  order.status=status; order.tracking=tracking; save();
+  order.status=status; order.tracking=tracking;
 }
 export function syncAutoReceipts(now=Date.now()) {
   let changed=false, nextDue=Infinity;
@@ -161,7 +134,6 @@ export function syncAutoReceipts(now=Date.now()) {
       changed=true;
     } else nextDue=Math.min(nextDue,due);
   }
-  if(changed) save();
   return {changed,nextDue};
 }
 export function rememberProduct(product,sku) {
@@ -170,7 +142,6 @@ export function rememberProduct(product,sku) {
   const previous=state.recentlyViewed??[];
   if(previous[0]?.id===product.id&&previous[0].sku===selected?.sku) return;
   state.recentlyViewed=[{id:product.id,sku:selected?.sku},...previous.filter(item=>item.id!==product.id)].slice(0,12);
-  save();
 }
 export function buyerOrders() {
   return state.account?state.orders.filter(order=>order.email===state.account.email):[];
@@ -191,7 +162,7 @@ export function logSearch(query,count) {
   if (!query) return;
   const term=query.trim().toLowerCase();
   if (!term) return;
-  if (!Object.hasOwn(state.searches,term)) Object.defineProperty(state.searches,term,{value:{count:0,misses:0},enumerable:true});
-  const row=state.searches[term];
-  row.count++; if (!count) row.misses++; save();
+  if (!Object.hasOwn(adminState.searches,term)) Object.defineProperty(adminState.searches,term,{value:{count:0,misses:0},enumerable:true});
+  const row=adminState.searches[term];
+  row.count++; if (!count) row.misses++;
 }

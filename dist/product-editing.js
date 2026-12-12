@@ -1,4 +1,4 @@
-import {cash,escape as e,findProduct,getVariant,categories,imageUrl} from './store.js';
+import {cash,escape as e,findAdminProduct,getVariant,adminState,imageUrl} from './store.js';
 import {productCategoryEditor,productDetailsEditor,productPriceEditor,refreshEditorPhotos} from './admin.js';
 
 const listRoute=/^#\/admin\/products(?:\?|$)/;
@@ -32,7 +32,7 @@ function editPayload(mode,form,product) {
   if(data.has('min'))fields.min_quantity=integer('min',1,100000);
   if(mode==='category'){
     const category=value('category'),status=value('status');
-    if(!categories.some(([id])=>id===category)||!['Published','Draft','Archived'].includes(status))
+    if(!adminState.categories.some(([id])=>id===category)||!['Published','Draft','Archived'].includes(status))
       throw Error('Choose a valid category and status.');
     Object.assign(fields,{category_id:category,status});
   }
@@ -54,7 +54,13 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
   let dialogsBound=false;
   let active,full,shownHash,shownAccount;
   const listPositions=new Map();
-  const draftKey=(owner,id)=>'cvm-product-draft:'+owner+':'+id;
+  const drafts=new Map();
+  try{
+    for(let index=sessionStorage.length-1;index>=0;index--){
+      const key=sessionStorage.key(index);
+      if(key?.startsWith('cvm-product-draft:'))sessionStorage.removeItem(key);
+    }
+  }catch{}
   const setStatus=(form,text)=>{
     const node=form.querySelector('.product-edit-status');
     node.textContent=text;
@@ -98,22 +104,22 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
     let container,form,product,rows;
     if(editValue){
       form=container=trigger.nextElementSibling;
-      product=getVariant(form.dataset.sku)?.product;
+      product=getVariant(form.dataset.sku,adminState.products)?.product;
       trigger.hidden=true;
     }else if(expandProduct){
-      product=findProduct(expandProduct);
+      product=findAdminProduct(expandProduct);
       container=document.getElementById(trigger.getAttribute('aria-controls'));
       form=container.querySelector('form');
       trigger.setAttribute('aria-expanded','true');
     }else if(productPopover||productDrawer){
-      product=findProduct(productPopover||productDrawer);
+      product=findAdminProduct(productPopover||productDrawer);
       if(!product)return;
       container=productPopover?popover:drawer;
       container.innerHTML=productPopover?overlayHeading('product-popover-title','Category and status')+productCategoryEditor(product):
         overlayHeading('product-drawer-title','Edit product details')+productDetailsEditor(product);
       form=container.querySelector('form');
     }else{
-      rows=selectedProducts().map(input=>getVariant(input.value)).filter(Boolean)
+      rows=selectedProducts().map(input=>getVariant(input.value,adminState.products)).filter(Boolean)
         .map(({product,variant})=>({sku:product.sku,version:product.version,stock:variant.stock,price:variant.price}));
       if(!rows.length)return;
       container=bulk;
@@ -209,11 +215,11 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
 
   function restoreDraft(form,owner) {
     const id=form.dataset.id||'new';
-    const key=draftKey(owner,id);
-    const version=findProduct(id)?.version??0;
+    const key=id;
+    const version=findAdminProduct(id)?.version??0;
     full={form,key,owner,version};
     try{
-      const draft=JSON.parse(sessionStorage.getItem(key));
+      const draft=drafts.get(key);
       if(!draft?.values)return;
       full.version=draft.version;
       for(const input of inputs(form)){
@@ -231,13 +237,11 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
   }
   function saveDraft() {
     const {form,key,version}=full;
-    try{
-      sessionStorage.setItem(key,JSON.stringify({version,values:valuesOf(form)}));
-      draftNotice('Draft saved in this tab.');
-    }catch{draftNotice('This browser could not save the draft.');}
+    drafts.set(key,{version,values:valuesOf(form)});
+    draftNotice('Draft saved for this sign-in.');
   }
   function discardDraft(edit=full) {
-    try{sessionStorage.removeItem(edit.key);}catch{}
+    drafts.delete(edit.key);
   }
   async function submitFull() {
     const edit=full;
@@ -247,8 +251,8 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
       const payload=fullPayload(form,new FormData(form));
       setBusy(edit,true);
       await writeProduct(payload.sku,edit.version,payload.fields,payload.stock);
-      discardDraft(edit);
       if(full!==edit||account()!==owner)return;
+      discardDraft(edit);
       const back=form.querySelector('a.btn').getAttribute('href');
       location.hash=back;
       message('Product saved.');
@@ -327,6 +331,11 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
 
   return {
     isEditing:()=>Boolean(active||full),
+    clearSession(){
+      drafts.clear();listPositions.clear();
+      closeEdit(false);full=undefined;shownAccount=undefined;
+      for(const container of [drawer,popover,bulk])if(container)container.innerHTML='';
+    },
     beforeRender(hash,owner,force){
       // Keep the focused editor through background renders, but clear it on navigation or sign-out.
       const same=shownHash===hash&&shownAccount===owner&&owner;

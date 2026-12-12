@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seed } from '../scripts/migration/catalog-source.mjs';
+import { seed, datasetHash, sourceHash } from '../scripts/migration/catalog-source.mjs';
 import { compareExport } from '../scripts/migration/compare.mjs';
 import { readFile } from 'node:fs/promises';
 
 test('all 678 repository listings retain unique SKUs, exact cents, images and initial stock', async()=>{
   const report=JSON.parse(await readFile('data/phase-2-import-report.json','utf8'));
   assert.equal(seed.products.length,678);assert.equal(new Set(seed.products.map(p=>p.sku)).size,678);
+  // Baseline regenerated from main (08f94ac) before moving the snapshot.
+  assert.equal(datasetHash,'77ecca0309ba28a8d92ce3d8f569b573dda51bbf31c3e4fa9c2889d79f92a3de');
+  assert.equal(sourceHash,report.sourceHash);
   assert.deepEqual(report.problems,[]);assert.equal(report.stockTotal,67800);
   assert.ok(seed.products.every(p=>Number.isInteger(p.price_cents)&&p.stock===100&&p.min_quantity===3));
   assert.equal(seed.delivery.shipping_cents,390);assert.equal(seed.delivery.free_threshold_cents,5000);
