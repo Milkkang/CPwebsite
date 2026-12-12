@@ -196,3 +196,48 @@ test('checkout return resolves only the exact signed-in buyer session',async()=>
   assert.equal(result.orderNumber,'CVM-2000');assert.equal(result.paymentStatus,'paid');assert.equal(result.livePayment,true);
  });
 });
+
+test('checkout mode gates verified members and requires matching credentials before building an order',async()=>{
+ const fixtures=[
+  {name:'sandbox tester',mode:'sandbox',key:'sk_test_fixture',available:true,status:409,rpc:'create_test_order'},
+  {name:'sandbox incompatible key',mode:'sandbox',key:'sk_live_fixture',available:true,status:503},
+  {name:'sandbox non-tester',mode:'sandbox',key:'sk_test_fixture',email:'other@example.invalid',available:false,status:403},
+  {name:'pilot regular member',mode:'live-pilot',key:'rk_live_fixture',available:false,status:403},
+  {name:'pilot verified admin',mode:'live-pilot',key:'rk_live_fixture',admin:true,available:true,status:409,rpc:'create_live_order'},
+  {name:'pilot incompatible key',mode:'live-pilot',key:'sk_test_fixture',admin:true,available:false,status:403},
+  {name:'live verified member',mode:'live',key:'sk_live_fixture',available:true,status:409,rpc:'create_live_order'},
+  {name:'live unverified member',mode:'live',key:'sk_live_fixture',verified:false,available:false,status:403},
+  {name:'live incompatible key',mode:'live',key:'sk_test_fixture',available:false,status:403},
+  {name:'live missing signing key',mode:'live',key:'sk_live_fixture',webhook:'',available:false,status:403},
+  {name:'invalid mode',mode:'unsupported',key:'sk_live_fixture',available:false,status:403}
+ ];
+ const checkoutPath='/api/checkout/session';
+ for(const fixture of fixtures){
+  const runtime={...env,STRIPE_CHECKOUT_MODE:fixture.mode,STRIPE_SECRET_KEY:fixture.key,
+   STRIPE_WEBHOOK_SECRET:fixture.webhook??env.STRIPE_WEBHOOK_SECRET};
+  const invoke=(body)=>worker.fetch(new Request('https://cpvaluemart.com'+checkoutPath,{
+   method:body?'POST':'GET',headers:{Cookie:cookie,Origin:'https://cpvaluemart.com','Content-Type':'application/json'},
+   body:body?JSON.stringify(body):undefined
+  }),runtime);
+  const writes=[];
+  await mocked(async(url,options)=>{
+   const path=new URL(url).pathname;
+   if(path.endsWith('/resolve_web_session'))return Response.json({
+    account:{...account,email:fixture.email??account.email,verified:fixture.verified??true},isAdmin:fixture.admin??false
+   });
+   if(path.endsWith('/is_checkout_tester'))return Response.json(false);
+   if(path.endsWith('/orders'))return Response.json([]);
+   const match=/\/rpc\/(create_(?:test|live)_order)$/.exec(path);
+   assert.ok(match,fixture.name+' unexpected request '+path);
+   writes.push(match[1]);
+   assert.deepEqual(JSON.parse(options.body),{p_user:userId,p_address:addressId,p_coupon:null});
+   return Response.json({message:'CART_CHANGED'},{status:400});
+  },async()=>{
+   const status=await invoke();
+   assert.equal(status.status,200,fixture.name);
+   assert.equal((await status.json()).available,fixture.available,fixture.name);
+   assert.equal((await invoke({addressId})).status,fixture.status,fixture.name);
+   assert.deepEqual(writes,fixture.rpc?[fixture.rpc]:[],fixture.name);
+  });
+ }
+});

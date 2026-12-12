@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 const base=process.argv[2];
 const previewWithoutPayments=process.argv.includes('--preview-without-payments');
 assert.ok(!previewWithoutPayments||base==='https://feature-phase-6-email-jobs-cpwebsite.milkkang93.workers.dev');
-let paymentConfiguration='present';
 assert.ok(['https://cpvaluemart.com','https://feature-phase-6-email-jobs-cpwebsite.milkkang93.workers.dev'].includes(base),'Use the known production or existing Preview origin.');
 const get=async path=>{const response=await fetch(base+path,{redirect:'error',signal:AbortSignal.timeout(15000)});assert.equal(response.status,200,path);return response.json();};
 const health=await get('/api/health');assert.equal(health.ok,true);
@@ -19,12 +18,19 @@ let imageCursor=0;
 await Promise.all(Array.from({length:Math.min(8,imageUrls.length)},async()=>{
  while(imageCursor<imageUrls.length){const url=imageUrls[imageCursor++];const image=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(15000)});assert.equal(image.status,200,'R2 image unavailable');assert.match(image.headers.get('content-type'),/^image\//);}
 }));
-const source=await (await fetch(base+'/shop.js')).text();assert.ok(source.includes('TEST PAYMENTS ONLY'));assert.ok(source.includes('Checkout is restricted to approved testers'));
-for(const path of ['/api/orders','/api/admin/orders','/api/admin/products','/api/admin/search','/api/admin/categories'])assert.equal((await fetch(base+path)).status,401,path);
-for(const path of ['/api/checkout/session','/api/admin/order-actions']){
- const response=await fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'});assert.ok(response.status===401||previewWithoutPayments&&response.status===503,path+' '+response.status);if(response.status===503)paymentConfiguration='missing-preview-secrets';
-}
-for(const path of ['/api/stripe/webhook','/api/resend/webhook']){
- const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.ok(response.status===400||previewWithoutPayments&&response.status===503,path+' '+response.status);if(response.status===503)paymentConfiguration='missing-preview-secrets';
-}
-console.log(JSON.stringify({origin:base,health:true,products:products.length,categories:categories.categories.length,brands:brands.brands.length,r2Image:true,r2ImagesVerified:imageUrls.length,checkoutUnauthenticated:'rejected',adminUnauthenticated:'rejected',paymentConfiguration,unsignedWebhooks:paymentConfiguration==='present'?'rejected':'unverified-missing-preview-secrets',testPaymentBanner:true}));
+const checkStatus=async(path,expected,options={},allowUnavailable=false)=>{
+ const response=await fetch(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(15000)});
+ assert.ok(response.status===expected||allowUnavailable&&response.status===503,path+' returned HTTP '+response.status);
+ return response.status;
+};
+const privateReads=['/api/orders','/api/admin/orders','/api/admin/products','/api/admin/search','/api/admin/categories','/api/checkout/session'];
+const anonymousReads=Object.fromEntries(await Promise.all(privateReads.map(async path=>[path,await checkStatus(path,401)])));
+const post=headers=>({method:'POST',headers:{'Content-Type':'application/json',...headers},body:'{}'});
+const anonymousCheckout=await checkStatus('/api/checkout/session',401,post({Origin:base}),previewWithoutPayments);
+const anonymousOrderAction=await checkStatus('/api/admin/order-actions',401,post({Origin:base}));
+const unsignedWebhooks=Object.fromEntries(await Promise.all(['/api/stripe/webhook','/api/resend/webhook'].map(async path=>[
+ path,await checkStatus(path,400,post(),previewWithoutPayments)
+])));
+console.log(JSON.stringify({origin:base,health:true,products:products.length,categories:categories.categories.length,
+ brands:brands.brands.length,r2ImagesVerified:imageUrls.length,anonymousReads,anonymousCheckout,anonymousOrderAction,
+ unsignedWebhooks,authenticatedPaymentMode:'unverified',checkoutBanner:'unverified'}));
