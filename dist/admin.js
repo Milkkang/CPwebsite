@@ -136,13 +136,15 @@ function orderStage(order){
  return canShipOrder(order)?'to-ship':order.status;
 }
 function ordersPage(params){
- const q=params.get('q')??'',status=params.get('status')??'';
+ const archived=params.get('view')==='archive';
+ const q=params.get('q')??'',status=archived?'':params.get('status')??'';
+ const orderSource=archived?state.archivedOrders:state.adminOrders;
  const customer=params.get('customer')??'';
  const from=params.get('from')??'',to=params.get('to')??'';
  const dateError=from||to?revenueDateError(from,to):'';
  const group=['day','week','month','quarter','year'].includes(params.get('group'))?params.get('group'):'day';
  const sort=params.get('sort')==='oldest'?'oldest':'newest';
- const matching=state.adminOrders.filter(o=>(!customer||o.email===customer)&&(o.id+' '+o.name+' '+o.email).toLowerCase().includes(q.toLowerCase())&&(dateError||!from||o.date>=from)&&(dateError||!to||o.date<=to));
+ const matching=orderSource.filter(o=>(!customer||o.email===customer)&&(o.id+' '+o.name+' '+o.email).toLowerCase().includes(q.toLowerCase())&&(dateError||!from||o.date>=from)&&(dateError||!to||o.date<=to));
  const counts=new Map();
  for(const order of matching){
   const stage=orderStage(order);
@@ -159,13 +161,17 @@ function ordersPage(params){
  const stageLink=stage=>e(href('/admin/orders',stage?{...stageFilters,status:stage}:stageFilters));
  const delivering=status==='Shipped';
  const eligible=delivering?canDeliverOrder:canShipOrder;
- const canSelect=groups.some(g=>g.orders.some(o=>o.backendId&&eligible(o)));
- return heading('Orders',rows.length+(rows.length===1?' order':' orders')+' · Singapore time','<button class="btn outline" data-export="orders">Export all orders</button>')+
-  '<nav class="order-stages" aria-label="Order status">'+orderStages.map(([stage,label])=>
+ const canSelect=!archived&&groups.some(g=>g.orders.some(o=>o.backendId&&eligible(o)));
+ const actions=archived?link(href('/admin/orders'),'Back to orders','btn outline'):
+  link(href('/admin/orders',{view:'archive'}),'Archived test orders','btn outline')+
+  '<button class="btn outline" data-export="orders">Export all orders</button>';
+ return heading(archived?'Archived test orders':'Orders',rows.length+(rows.length===1?' order':' orders')+' · Singapore time',actions)+
+  (archived?'':'<nav class="order-stages" aria-label="Order status">'+orderStages.map(([stage,label])=>
    '<a href="'+stageLink(stage)+'"'+(status===stage?' aria-current="true"':'')+'><strong>'+(counts.get(stage)??0)+'</strong><span>'+label+'</span></a>'
-  ).join('')+'</nav>'+
+  ).join('')+'</nav>')+
   '<form class="admin-filters" id="admin-filter" data-path="/admin/orders">'+field('Find order','q',q,'placeholder="Order number or customer"')+
   '<input type="hidden" name="status" value="'+e(status)+'">'+
+  (archived?'<input type="hidden" name="view" value="archive">':'')+
   (customer?'<input type="hidden" name="customer" value="'+e(customer)+'">':'')+
   field('From','from',from,'type="date"')+field('To','to',to,'type="date"')+
   '<label>Group by<select name="group">'+[['day','Day'],['week','Week'],['month','Month'],['quarter','Quarter'],['year','Year']].map(([key,label])=>'<option value="'+key+'"'+selected(key,group)+'>'+label+'</option>').join('')+'</select></label>'+
@@ -300,8 +306,17 @@ function ordersTable(rows,filters,eligible) {
     '<td><b>'+e(o.id)+'</b></td><td>'+e(o.name)+'</td><td>'+orderItemsPreview(o.items)+'</td><td>'+e(o.date)+'</td><td>'+badge(o.paymentStatus==='refunded'?'Refunded':o.status)+'</td><td>'+cash(o.totals.total)+'</td><td>'+link(href('/admin/orders/'+o.id,filters),'Open ↗','text-link')+'</td></tr>').join(''));
 }
 function orderEditor(id,params) {
-  const o=state.adminOrders.find(o=>o.id===id);
+  const archived=state.archivedOrders.find(o=>o.id===id);
   const {origin,...filters}=Object.fromEntries(params);
+  if(archived){
+    const status=archived.paymentStatus==='refunded'?'Refunded':archived.status;
+    const payment=archived.livePayment?'Stripe live-mode checkout':'Simulated checkout';
+    const title='Archived test order · '+payment+' · '+archived.date;
+    return link(href('/admin/orders',{...filters,view:'archive'}),'← Archived test orders','text-link')+
+      heading(e(archived.id),title)+orderDisplay(archived)+
+      '<p>Order status '+badge(status)+'</p>';
+  }
+  const o=state.adminOrders.find(o=>o.id===id);
   const back=href(origin==='revenue'?'/admin/revenue':origin==='orders'?'/admin/orders':'/admin',filters);
   if(!o) return empty('Order not found','Return to the order list.',link(back,'View orders','btn primary'));
   const emailJobs=o.emailJobs??[];
@@ -449,7 +464,7 @@ export function storeProduct(form,values) {
   if(variants.some(v=>!v.name)) return 'Every variant needs a name.';
   if(variants.some(v=>!/^[A-Z0-9_-]{1,32}$/.test(v.sku)||!Number.isSafeInteger(v.price)||v.price<0||!Number.isInteger(v.stock)||v.stock<0||!Number.isInteger(v.min)||v.min<1)) return 'Enter a valid SKU, price, stock and minimum quantity for every variant.';
   if(new Set(variants.map(v=>v.sku)).size!==variants.length || state.products.some(x=>x!==p&&x.variants.some(v=>variants.some(row=>row.sku===v.sku)))) return 'Every variant needs a unique SKU.';
-  if(p?.variants.some(old=>!variants.some(v=>v.sku===old.sku)&&state.adminOrders.some(o=>o.items.some(item=>item.sku===old.sku)))) return 'A variant used in an order cannot be deleted or have its SKU changed.';
+  if(p?.variants.some(old=>!variants.some(v=>v.sku===old.sku)&&[...state.adminOrders,...state.archivedOrders].some(o=>o.items.some(item=>item.sku===old.sku)))) return 'A variant used in an order cannot be deleted or have its SKU changed.';
   const baseName=values.get('name').trim(), oldOption=p?.variants[0]?.name;
   const name=p&&oldOption&&baseName.endsWith(' · '+oldOption)?baseName.slice(0,-(' · '+oldOption).length):baseName;
   const description=values.get('description').trim();

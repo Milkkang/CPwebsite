@@ -316,8 +316,8 @@ export async function handleCommerce(request,env){
    const changed=await db(env,'rpc/admin_update_order',{method:'POST',body:{p_actor:who.account.id,p_order:data.orderId,p_version:data.version,p_status:data.status,p_tracking:data.tracking},allowFailure:true});
    if(!changed.ok)throw new ApiError(changed.data?.code==='40001'?409:400,changed.data?.code==='40001'?'VERSION_CONFLICT':'INVALID_ORDER','This order changed or the fulfilment update is invalid.');
   }
-  const rows=await db(env,'rpc/read_admin_orders',{method:'POST',body:{p_actor:who.account.id}});
-  return {status:200,data:{orders:rows.data.map(row=>({...orderShape({...row,number:row.number,items:row.items}),version:row.version,email:row.email,name:row.customer_name,address:{name:row.full_name,line:row.address_line,postal:row.postal_code}}))}};
+  const rows=await db(env,'rpc/read_admin_orders_with_archive',{method:'POST',body:{p_actor:who.account.id}});
+  return {status:200,data:{orders:rows.data.map(row=>({...orderShape({...row,number:row.number,items:row.items}),archivedAt:row.archived_at,version:row.version,email:row.email,name:row.customer_name,address:{name:row.full_name,line:row.address_line,postal:row.postal_code}}))}};
  }
  if(path==='/api/orders/receipt'){
   if(request.method!=='POST')throw new ApiError(405,'METHOD_NOT_ALLOWED','Method not allowed.');originGuard(request);
