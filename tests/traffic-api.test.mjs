@@ -11,7 +11,7 @@ test('traffic accepts only same-origin bounded events and writes through service
  globalThis.fetch=async(url,options)=>{
   assert.equal(options.headers.apikey,env.SUPABASE_SECRET_KEY);
   if(String(url).endsWith('/consume_auth_limit')){const limit=JSON.parse(options.body);assert.equal(limit.p_limit,100);assert.equal(limit.p_seconds,60);return Response.json(true);}
-  if(String(url).endsWith('/record_site_traffic')){events.push(JSON.parse(options.body).p_event);return Response.json(null);}
+  if(String(url).endsWith('/record_traffic_details')){events.push(JSON.parse(options.body).p_event);return Response.json(null);}
   throw Error('Unexpected database request');
  };
  try{
@@ -43,4 +43,38 @@ test('admin traffic remains private and real counts enter only traffic metrics',
   const categoryWrite=await worker.fetch(new Request('https://cpvaluemart.com/api/admin/categories',{method:'POST',headers:{Cookie:'__Host-cvm-session='+'a'.repeat(64),Origin:'https://cpvaluemart.com','Content-Type':'application/json'},body:'{}'}),env);
   assert.equal(categoryWrite.status,405);
  }finally{globalThis.fetch=previous;}
+});
+
+import {visitContext} from '../dist/site-traffic.js';
+import {trafficDetails} from '../dist/admin.js';
+
+test('only coarse visit context and edge geography reach the counters',async()=>{
+ const context=visitContext({hash:'#/product/sku?private=yes'},'https://www.google.com.sg/search?q=private');
+ assert.deepEqual(context,{source:'google',entry:'Product'});
+ assert.equal(visitContext({hash:'',pathname:'/guides/a'},'https://fakegoogle.com').source,'Other');
+ const request=body=>Object.assign(new Request('https://cpvaluemart.com/api/traffic',{method:'POST',headers:{Origin:'https://cpvaluemart.com','Content-Type':'application/json','User-Agent':'Android Mobile'},body:JSON.stringify(body)}),{cf:{country:'SG'}});
+ const previous=globalThis.fetch;
+ let payload;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url).endsWith('/consume_auth_limit'))return Response.json(true);
+  payload=JSON.parse(options.body);
+  return Response.json(null);
+ };
+ try{
+  assert.equal((await worker.fetch(request({event:'visit',...context}),env)).status,202);
+  assert.deepEqual(payload,{p_country:'SG',p_device:'Mobile',p_event:'visit',p_source:'google',p_entry:'Product'});
+  for(const extra of [{country:'US'},{source:'private'},{entry:'/account'}]){
+   assert.equal((await worker.fetch(request({event:'visit',...context,...extra}),env)).status,400);
+  }
+ }finally{globalThis.fetch=previous;}
+});
+
+test('breakdowns combine dates and exclude legacy counts from share denominators',()=>{
+ const legacy={visit_sessions:7,cart_sessions:2};
+ assert.match(trafficDetails([legacy]),/No breakdown/);
+ const html=trafficDetails([legacy,{visit_sessions:2,cart_sessions:1,breakdown:{'visit:country:SG':2,'cart:country:SG':1}},
+  {visit_sessions:2,cart_sessions:0,breakdown:{'visit:country:SG':1,'visit:country:MY':1,'visit:hour:09':2}}]);
+ assert.match(html,/4 of 11 visit sessions and 1 of 3/);
+ assert.match(html,/Singapore \(SG\).*75.0%.*Malaysia.*25.0%/);
+ assert.match(html,/09:00–09:59/);
 });

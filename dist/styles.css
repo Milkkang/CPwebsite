@@ -546,3 +546,9 @@ dialog.product-price-dialog {max-width:min(94vw,650px);max-height:90dvh;overflow
 .product-price-dialog td input {min-width:88px}
 .product-price-dialog [data-price-preview] ul {margin:10px 0;padding-left:20px;overflow-wrap:anywhere}
 .product-table [hidden],.product-drawer [hidden],.product-popover [hidden],.product-price-dialog [hidden],#product-editor [hidden] {display:none!important}
+
+.traffic-group {margin:12px 0}
+.traffic-group summary {cursor:pointer;font-weight:700;padding:10px 0}
+.traffic-group .traffic-table {max-height:340px;overflow:auto}
+.traffic-table table {min-width:0;width:100%}
+.traffic-table :is(th,td):not(:first-child) {text-align:right;font-variant-numeric:tabular-nums}
