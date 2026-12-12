@@ -11,8 +11,7 @@ const priceInCents=value=>{
   return Math.round(Number(text)*100);
 };
 
-function editPayload(mode,form,product) {
-  const data=new FormData(form);
+export function productEditPayload(mode,data,product) {
   const value=name=>String(data.get(name)??'').trim();
   const fields={};
   const text=(input,key,max,required=false)=>{
@@ -177,7 +176,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
       return;
     }
     try{
-      const payload=mode==='bulk'?null:editPayload(mode,edit.form,edit.product);
+      const payload=mode==='bulk'?null:productEditPayload(mode,new FormData(edit.form),edit.product);
       setBusy(edit,true);
       if(mode==='bulk'){
         await writePrices(edit.changes.map(({sku,version,stock,newPrice})=>({sku,version,stock,fields:{price_cents:newPrice}})));

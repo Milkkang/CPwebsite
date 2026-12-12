@@ -1,7 +1,7 @@
 // In-process DOM and HTTP fixtures for the actual storefront event handlers.
 export const settle=()=>new Promise(resolve=>setImmediate(resolve));
 export function browserFixture(t,initial,respond){
- const documentListeners=new Map(),windowListeners=new Map();
+ const documentListeners=new Map(),captureListeners=new Map(),windowListeners=new Map();
  let location;
  const open=(url,notify)=>{
   location=new URL(url,location?.href??'https://cpvaluemart.com');
@@ -27,7 +27,7 @@ export function browserFixture(t,initial,respond){
  const localStorage=bucket(),sessionStorage=bucket();
  const document={visibilityState:'visible',body:{classList:{toggle(){}}},
   getElementById:id=>({app,toast,dialog,'image-dialog':imageDialog}[id]??dialog),querySelectorAll:()=>[],
-  addEventListener:(event,callback,capture)=>{if(!capture)documentListeners.set(event,callback);}
+  addEventListener:(event,callback,capture)=>(capture?captureListeners:documentListeners).set(event,callback)
  };
  const window={addEventListener:(event,callback)=>windowListeners.set(event,callback),scrollTo(){}};
  for(const [name,value] of Object.entries({document,window,history,localStorage,sessionStorage,BroadcastChannel:undefined,location:undefined})){
@@ -44,7 +44,7 @@ export function browserFixture(t,initial,respond){
   return respond(url,body);
  });
  open(initial,false);
- return {app,dialog,imageDialog,imageTitle,image,toast,requests,localStorage,sessionStorage,open,documentListeners,windowListeners,
+ return {app,dialog,imageDialog,imageTitle,image,toast,requests,localStorage,sessionStorage,open,documentListeners,captureListeners,windowListeners,
   get location(){return location;},
   click(dataset,button={dataset,disabled:false}){return documentListeners.get('click')({target:{closest:()=>button}});}
  };
