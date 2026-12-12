@@ -1,5 +1,9 @@
 # CPwebsite Status
 
+## 2026-12-12 后台访问明细
+
+- Overview 按所选日期汇总国家或地区、设备、来源、入口类型和新加坡小时。先应用 traffic_details 迁移，再发布 Worker。历史总数保留，旧版仍可调用原统计函数。
+
 ## 2026-12-12 付款配置核验
 
 - 仓库默认配置为 Preview `sandbox`、非 Preview `live`。Worker 也支持由运行时指定 `live-pilot`。账户和凭据要求见 [README](../README.md#付款模式与核验)。

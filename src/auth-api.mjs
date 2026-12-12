@@ -143,7 +143,7 @@ export async function handleAuth(request,env) {
    return result({searches:rows.data});
   }
   if(path==='/api/admin/traffic'&&read){
-   const rows=await db(env,'daily_site_traffic?select=day,visit_sessions,cart_sessions&order=day.desc&limit=400');
+   const rows=await db(env,'daily_site_traffic?select=day,visit_sessions,cart_sessions,breakdown&order=day.desc&limit=400');
    return result({traffic:rows.data});
   }
   if(path==='/api/admin/categories'){

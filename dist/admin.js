@@ -95,6 +95,46 @@ function simulatedSalesCalendar(params){
  return '<div class="section-title admin-section"><h2>Simulated sales</h2><form id="sales-year-form"><label>Year <select name="year">'+years.map(value=>'<option value="'+value+'"'+selected(value,year)+'>'+value+'</option>').join('')+'</select></label></form></div>'+
   '<p class="subtle">Select a day to view orders for that date.</p>'+months;
 }
+export function trafficDetails(rows){
+  const groups=new Map([['country','Country / region'],['device','Device'],['source','Referring service'],['entry','Landing page'],['hour','Hour (SGT)']]);
+  const counts=new Map([...groups.keys()].map(key=>[key,new Map()]));
+  let visits=0,carts=0;
+  for(const row of rows){
+    visits+=Number(row.visit_sessions);
+    carts+=Number(row.cart_sessions);
+    for(const [key,value] of Object.entries(row.breakdown??{})){
+      const [event,dimension,label]=key.split(':');
+      const group=counts.get(dimension);
+      if(!group||!['visit','cart'].includes(event))continue;
+      const item=group.get(label)??{label,visit:0,cart:0};
+      item[event]+=Number(value);
+      group.set(label,item);
+    }
+  }
+  const regions=new Intl.DisplayNames(['en'],{type:'region'});
+  const name=(key,label)=>{
+    if(key==='country'&&/^[A-Z]{2}$/.test(label))return regions.of(label)+' ('+label+')';
+    if(key==='hour')return label+':00–'+label+':59';
+    return label.charAt(0).toUpperCase()+label.slice(1);
+  };
+  const totals=[...counts.get('country').values()];
+  const covered=totals.reduce((sum,x)=>sum+x.visit,0);
+  const coveredCarts=totals.reduce((sum,x)=>sum+x.cart,0);
+  if(!covered&&!coveredCarts)return '<p class="subtle">No breakdown available for this period. Earlier sessions appear only in daily totals.</p>';
+  return '<p class="subtle">Details cover '+covered+' of '+visits+' visit sessions and '+coveredCarts+' of '+carts+' add-to-cart sessions. Shares use visits with details. Location and device are estimates. Each tab counts once per Singapore day for each event.</p>'+
+    [...groups].map(([key,title])=>{
+      const items=[...counts.get(key).values()];
+      if(!items.length)return '';
+      const showCart=key!=='source'&&key!=='entry';
+      items.sort((a,b)=>key==='hour'?a.label.localeCompare(b.label):b.visit-a.visit||b.cart-a.cart||a.label.localeCompare(b.label));
+      const headers=[title,'Visits','Visit share'];
+      if(showCart)headers.push('Add-to-cart');
+      return '<details class="traffic-group"'+(key==='country'?' open':'')+'><summary>'+title+'</summary>'+
+        table(headers,items.map(item=>'<tr><td>'+e(name(key,item.label))+'</td><td>'+item.visit+'</td><td>'+
+          (covered?(100*item.visit/covered).toFixed(1)+'%':'—')+'</td>'+(showCart?'<td>'+item.cart+'</td>':'')+'</tr>').join(''),' traffic-table')+'</details>';
+    }).join('');
+}
+
 function overview(params,trafficStatus) {
   const range=periods.some(([key])=>key===params.get('range'))?params.get('range'):'1m';
   const metric=params.get('metric')??'sales';
@@ -110,7 +150,7 @@ function overview(params,trafficStatus) {
     overviewAnalytics({from,to},filters,valid,metric,traffic)+
     '<div class="section-title admin-section"><h2>Website traffic</h2><span class="subtle">Singapore time</span></div>'+
     (adminState.traffic===null?'<div class="panel">'+resourceStatus('traffic',trafficStatus,'traffic counts')+'</div>':
-      table(['Date','Visitor sessions','Add-to-cart sessions'],traffic.slice().sort((a,b)=>b.day.localeCompare(a.day)).map(row=>'<tr><td>'+e(row.day)+'</td><td>'+Number(row.visit_sessions)+'</td><td>'+Number(row.cart_sessions)+'</td></tr>').join('')||'<tr><td colspan="3">Tracking has started; no visits recorded in this period yet.</td></tr>'))+salesTables(valid)+
+      trafficDetails(traffic)+'<h3>Daily totals</h3>'+table(['Date','Visitor sessions','Add-to-cart sessions'],traffic.slice().sort((a,b)=>b.day.localeCompare(a.day)).map(row=>'<tr><td>'+e(row.day)+'</td><td>'+Number(row.visit_sessions)+'</td><td>'+Number(row.cart_sessions)+'</td></tr>').join('')||'<tr><td colspan="3">Tracking has started; no visits recorded in this period yet.</td></tr>'))+salesTables(valid)+
     '<div class="section-title admin-section"><h2>Quick actions</h2></div><div class="quick-grid">'+go('/admin/products','Manage products and images ↗','panel')+link(href('/admin/products',{low:'1'}),'Review low stock ↗','panel')+go('/admin/search','Inspect search terms ↗','panel')+'</div>';
 }
 const productSearch = (q='',mode='') => adminState.products.filter(p=>{

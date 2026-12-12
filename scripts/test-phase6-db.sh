@@ -18,6 +18,22 @@ PG_PORT=5432
 PSQL=("$PG_BIN/psql" -h "$PG_TEST_DIR" -p "$PG_PORT" -d cpwebsite_phase6 -v ON_ERROR_STOP=1 -q)
 "${PSQL[@]}" -f tests/phase6-postgres-bootstrap.sql >/dev/null
 for migration in supabase/migrations/*.sql; do "${PSQL[@]}" -f "$migration" >/dev/null; done
+"${PSQL[@]}" <<'SQL'
+begin;
+set local role service_role;
+select public.record_traffic_details('visit','SG','Mobile','google','Product');
+select public.record_traffic_details('visit','SG','Mobile','google','Product');
+select public.record_traffic_details('cart','SG','Mobile','Unknown','Unknown');
+do $$
+begin
+ if not exists (select 1 from public.daily_site_traffic where day=(now() at time zone 'Asia/Singapore')::date
+  and visit_sessions=2 and cart_sessions=1 and breakdown @> '{"visit:country:SG":2,"cart:device:Mobile":1,"visit:source:google":2,"visit:entry:Product":2}'
+  and not breakdown ? 'cart:source:Unknown') then raise exception 'Traffic counts failed'; end if;
+ if has_function_privilege('anon','public.record_traffic_details(text,text,text,text,text)','execute')
+ or has_table_privilege('authenticated','public.daily_site_traffic','select') then raise exception 'Traffic access exposed'; end if;
+end $$;
+rollback;
+SQL
 "${PSQL[@]}" -f tests/phase6-database-acceptance.sql >/dev/null
 "${PSQL[@]}" -f tests/phase7-database-acceptance.sql >/dev/null
 "${PSQL[@]}" -f tests/phase6-concurrency-fixture.sql >/dev/null
