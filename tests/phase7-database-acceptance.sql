@@ -314,3 +314,39 @@ begin
  end if;
 end $$;
 rollback;
+
+begin;
+do $$
+declare buyer uuid:=gen_random_uuid(); addr uuid:=gen_random_uuid(); result jsonb;
+begin
+ insert into auth.users(id,email,email_confirmed_at) values(buyer,'repurchase@example.invalid',now());
+ insert into public.buyer_addresses(id,user_id,full_name,address_line,postal_code)
+ values(addr,buyer,'Test buyer','Synthetic Road','123456');
+ insert into public.delivery_rules(id,country_code,shipping_cents,free_threshold_cents) values('repurchase-fixture','SG',390,5000);
+ insert into public.products(id,sku,name,variant_name,brand,category_id,image_url,original_image_url,r2_image_url,price_cents,stock,min_quantity,status)
+ select sku,sku,sku,'One','Fixture','acceptance','https://example.invalid/a.jpg','https://example.invalid/a.jpg',
+  'https://example.invalid/a.jpg',price,stock,moq,status
+ from (values ('REBUY-OK',575,20,2,'Published'),('REBUY-DRAFT',500,20,1,'Draft'),
+  ('REBUY-STOCK',500,1,1,'Published'),('REBUY-MOQ',500,20,3,'Published'),('REBUY-CAP',500,200000,1,'Published')) as fixture(sku,price,stock,moq,status);
+ perform public.set_member_cart(buyer,'REBUY-OK',2);
+ perform public.set_member_cart(buyer,'REBUY-CAP',90000);
+ result:=public.merge_member_cart(buyer,'[{"sku":"REBUY-OK","quantity":3},{"sku":"REBUY-DRAFT","quantity":2},{"sku":"REBUY-STOCK","quantity":2},{"sku":"REBUY-MOQ","quantity":2},{"sku":"REBUY-CAP","quantity":20000}]');
+ if result->'merged' is distinct from '[{"sku":"REBUY-OK","quantity":5}]'::jsonb or
+    result->'skipped' is distinct from '[{"sku":"REBUY-CAP","reason":"quantity"},{"sku":"REBUY-DRAFT","reason":"unavailable"},{"sku":"REBUY-MOQ","reason":"quantity"},{"sku":"REBUY-STOCK","reason":"quantity"}]'::jsonb then
+  raise exception 'Unexpected repurchase outcome: %', result;
+ end if;
+ if (select quantity from public.buyer_cart_items where user_id=buyer and sku='REBUY-CAP')<>90000 then
+  raise exception 'A rejected cart line was modified';
+ end if;
+ perform public.set_member_cart(buyer,'REBUY-CAP',0);
+ result:=public.read_member_shopping(buyer);
+ if jsonb_array_length(result->'cart')<>1 or result#>>'{cart,0,sku}'<>'REBUY-OK' or result#>>'{cart,0,quantity}'<>'5' then
+  raise exception 'The saved basket does not match the merge result';
+ end if;
+ result:=public.create_test_order(buyer,addr,null);
+ if jsonb_array_length(result->'items')<>1 or result#>>'{items,0,sku}'<>'REBUY-OK' or
+    result#>>'{items,0,quantity}'<>'5' or result#>>'{items,0,unit_cents}'<>'575' then
+  raise exception 'Checkout did not use current prices and the persisted basket: %', result;
+ end if;
+end $$;
+rollback;

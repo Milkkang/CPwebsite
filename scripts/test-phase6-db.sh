@@ -63,3 +63,16 @@ wait "$race_pid_two"
 test "$("${PSQL[@]}" -Atc "select stock||':'||reserved_quantity from public.products where sku='RACE-1'")" = '4:0'
 test "$("${PSQL[@]}" -Atc "select string_agg(quantity_before::text,',' order by quantity_before desc) from public.inventory_movements where product_id='RACE-1'")" = '10,7'
 echo 'PASS: isolated PostgreSQL migrations, Phase 6 recovery/concurrency and Phase 7 order/import acceptance'
+
+# Two concurrent repurchases of a previously absent SKU must both increment it.
+CART_BUYER=$("${PSQL[@]}" -Atc "select user_id from public.buyer_addresses limit 1")
+CART_SQL="select public.merge_member_cart('$CART_BUYER','[{\"sku\":\"RACE-1\",\"quantity\":1}]');"
+"${PSQL[@]}" -c "delete from public.buyer_cart_items where user_id='$CART_BUYER' and sku='RACE-1'" >/dev/null
+"${PSQL[@]}" -Atc "begin; $CART_SQL select pg_sleep(0.2); commit;" > "$PG_TEST_DIR/cart-1.txt" &
+cart_pid_one=$!
+"${PSQL[@]}" -Atc "$CART_SQL" > "$PG_TEST_DIR/cart-2.txt" &
+cart_pid_two=$!
+wait "$cart_pid_one"
+wait "$cart_pid_two"
+test "$("${PSQL[@]}" -Atc "select quantity from public.buyer_cart_items where user_id='$CART_BUYER' and sku='RACE-1'")" = 2
+echo 'PASS: isolated PostgreSQL concurrent cart merging and persisted repurchase checkout'

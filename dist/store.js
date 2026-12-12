@@ -175,47 +175,10 @@ export function rememberProduct(product,sku) {
 export function buyerOrders() {
   return state.account?state.orders.filter(order=>order.email===state.account.email):[];
 }
-export function repurchaseOrder(id) {
-  const order=buyerOrders().find(o=>o.id===id);
-  if(!order) return {error:'Order not found in your account.'};
-  const basket={...state.cart};
-  const skipped=[];
-  let added=0;
-  for(const item of order.items) {
-    const row=getVariant(item.sku);
-    const qty=(basket[item.sku]??0)+item.qty;
-    const error=row?.product.id===item.productId?cartProblem(row,qty):'This variant is unavailable.';
-    if(error) {
-      skipped.push({name:item.name,option:item.option,error});
-      continue;
-    }
-    basket[item.sku]=qty;
-    added+=item.qty;
-  }
-  if(added) {
-    state.cart=basket;
-    save();
-  }
-  return {added,skipped};
-}
-export function pendingReviewItems(order) {
-  return order.status==='Delivered'?order.items.filter(item=>!item.review):[];
-}
 export function confirmBuyerReceipt(id) {
   const order=buyerOrders().find(o=>o.id===id);
   if(order?.status!=='Shipped') return 'This order is unavailable for receipt confirmation.';
   return updateOrder(order,'Delivered',order.tracking);
-}
-export function reviewItem(id,sku) {
-  const order=buyerOrders().find(o=>o.id===id);
-  return order&&pendingReviewItems(order).find(item=>item.sku===sku);
-}
-export function saveBuyerReview(id,sku,rating,comment) {
-  const item=reviewItem(id,sku);
-  if(!item) return 'This item is unavailable for review.';
-  if(!Number.isInteger(rating)||rating<1||rating>5) return 'Choose a rating from 1 to 5.';
-  item.review={rating,comment:comment.trim().slice(0,500)};
-  save();
 }
 export function matching(query) {
   const terms=query.toLowerCase().trim().split(/\s+/).filter(Boolean);

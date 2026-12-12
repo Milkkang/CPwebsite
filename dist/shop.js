@@ -1,4 +1,4 @@
-import {state,cash,escape as e,categories,categoryName,productPrice,cartLines,totals,matching,imageUrl,statusList,findProduct,buyerOrders,pendingReviewItems,homepageSettings} from './store.js';
+import {state,cash,escape as e,categories,categoryName,productPrice,cartLines,totals,matching,imageUrl,statusList,findProduct,buyerOrders,homepageSettings} from './store.js';
 import {isPublicCatalogPath,routePath} from './storefront-routes.js';
 
 export function href(path, params={}) {
@@ -49,13 +49,13 @@ export function photo(p, style='', variant, reference) {
 export function productLabel(p, content, variant) {
   return '<span class="table-product">'+photo(p,'thumb',variant)+'<span class="product-label">'+content+'</span></span>';
 }
-export function orderItemLabel(item,showRating=false) {
+export function orderItemLabel(item) {
   const p=findProduct(item.productId)??{name:item.name};
   const variant=p.variants?.find(v=>v.sku===item.sku);
   const image=imageUrl(item.image)||variant?.image;
-  return productLabel(p,'<b>'+e(item.name)+'</b><small>'+e(item.option)+' × '+item.qty+'</small>'+(showRating&&item.review?'<small>Rated '+e(item.review.rating)+'/5</small>':''),{image});
+  return productLabel(p,'<b>'+e(item.name)+'</b><small>'+e(item.option)+' × '+item.qty+'</small>',{image});
 }
-export const orderItemsPreview = (items,{showRating=false}={}) => '<ul class="item-previews">'+items.map(item=>'<li>'+orderItemLabel(item,showRating)+'</li>').join('')+'</ul>';
+export const orderItemsPreview = items => '<ul class="item-previews">'+items.map(item=>'<li>'+orderItemLabel(item)+'</li>').join('')+'</ul>';
 const logo=()=>go('/','<span class="mark" aria-hidden="true"></span><span>CP <b>Value Mart</b></span>','logo');
 export function shopFrame(body, query='', {showDeliveryThreshold=false}={}) {
   const items=Object.values(state.cart).reduce((a,b)=>a+b,0);
@@ -168,13 +168,18 @@ export function summary(amounts,checkout=false) {
     (checkout?'<p class="subtle">Amounts are in SGD.</p>':go('/checkout','Continue to checkout ↗','btn primary full'))+'</aside>';
 }
 function repurchaseNotice(result) {
-  if(!result?.skipped.length) return '';
-  return '<div class="notice repurchase-notice" role="status"><strong>'+
-    (result.added?result.added+' '+(result.added===1?'unit':'units')+' added to your basket.':'No items could be added to your basket.')+
-    '</strong><ul>'+result.skipped.map(item=>'<li>'+e(item.name)+(item.option?' · '+e(item.option):'')+' — '+e(item.error)+'</li>').join('')+'</ul></div>';
+  if(!result)return '';
+  const name=item=>e(item.name)+(item.option?' · '+e(item.option):'');
+  const group=(title,items,format)=>items.length?'<p><strong>'+title+'</strong></p><ul>'+items.map(item=>'<li>'+format(item)+'</li>').join('')+'</ul>':'';
+  return '<div class="notice repurchase-notice" role="status">'+
+    group('Added to your basket',result.added,item=>name(item)+' × '+item.qty)+
+    group('Skipped',result.skipped,item=>name(item)+' — '+e(item.error))+
+    group('Update could not be confirmed',result.unconfirmed,item=>name(item)+
+      (item.observed===item.qty?' — Your basket shows the requested increase.':' — Check your basket before trying again.'))+'</div>';
 }
-export function cart(repurchase) {
+export function cart(repurchase,{refreshRequired=false}={}) {
   if(!state.account)return crumb('Basket')+accountSignIn('/cart');
+  if(refreshRequired)return crumb('Basket')+repurchaseNotice(repurchase)+'<section class="panel narrow"><h1>Your basket</h1><p>Refresh your basket to check the latest quantities.</p><button class="btn outline" data-retry-basket>Refresh basket</button></section>';
   const rows=cartLines(), amounts=totals();
   return crumb(go('/account','My Account'),'Basket')+'<div class="page-title"><h1>Your basket</h1></div>'+repurchaseNotice(repurchase)+(!rows.length?empty('Your basket is empty','Browse the shop to add something.',go('/shop','Continue shopping','btn primary')):
     '<div class="two-col"><section class="panel">'+rows.map(({sku,qty,product,variant})=>'<article class="cart-line">'+
@@ -212,7 +217,7 @@ export function checkout(addresses,availability=false,{livePayment=false,pending
 function accountSignIn(next='') {
   return '<section class="panel narrow"><h2>Sign in to your account</h2>'+link(href('/account',{next}),'Sign in','btn primary')+'</section>';
 }
-const purchaseTabs={receive:'To Receive',rate:'To Rate'};
+const purchaseTabs={receive:'To Receive'};
 const trackingStages=[
   {key:'to-ship',label:'To Ship',glyph:'box',status:'Processing',empty:'Orders being prepared will appear here.'},
   {key:'shipping',label:'Shipping',glyph:'truck',status:'Shipped',empty:'Dispatched orders will appear here.'},
@@ -228,7 +233,6 @@ function purchaseShortcuts(orders) {
     ['Saved Items','heart',href('/saved'),state.products.filter(p=>p.status==='Published'&&state.saved.includes(p.id)).length],
     ['In Cart','bag',href('/cart'),items],
     ['To Receive','truck',href('/orders',{view:'receive'}),orders.filter(o=>o.paymentStatus==='paid'&&o.status==='Shipped').length],
-    ['To Rate','star',href('/orders',{view:'rate'}),orders.reduce((sum,o)=>sum+pendingReviewItems(o).length,0)],
     ['Coupon','coupon',href('/offers'),state.coupons.filter(c=>c.active).length]
   ];
   return '<section class="panel buyer-purchases" aria-labelledby="buyer-purchases-title"><div class="section-title"><h2 id="buyer-purchases-title">My Purchases</h2>'+
@@ -298,24 +302,11 @@ function receiveOrderRow(order,stage) {
     '<div class="receive-order-actions">'+badge(order.status,status)+link(tracking,'Track order','text-link')+
     (order.status==='Shipped'?receivedButton(order):'')+'</div></article>';
 }
-function rateOrderCard(order) {
-  const content=pendingReviewItems(order).map(item=>
-    '<li>'+orderItemLabel(item)+'<button type="button" class="btn primary small" data-rate-order="'+e(order.id)+'" data-rate-sku="'+e(item.sku)+'">Rate product<span class="sr-only">: '+e(item.name)+'</span></button></li>'
-  ).join('');
-  return '<section class="panel buyer-status-order"><div class="section-title"><h2>'+e(order.id)+'</h2>'+badge(order.status)+'</div>'+
-    '<ul class="order-items">'+content+'</ul><div class="button-row">'+link(href('/orders',{id:order.id}),'View order','btn outline small')+'</div></section>';
-}
-export function buyerReviewDialog(orderId,item) {
-  return '<form id="buyer-review-form" class="form-stack" data-order="'+e(orderId)+'" data-sku="'+e(item.sku)+'"><h2 id="dialog-title">Rate product</h2>'+
-    orderItemLabel(item)+'<label>Rating<select name="rating" required><option value="">Choose a rating</option>'+
-    [5,4,3,2,1].map(n=>'<option value="'+n+'">'+n+' / 5</option>').join('')+'</select></label>'+
-    '<label>Review (optional)<textarea name="comment" maxlength="500" rows="3"></textarea></label><button class="btn primary">Submit rating</button></form>';
-}
 function repurchaseButton(order) {
   return '<button type="button" class="btn outline small" data-repurchase="'+e(order.id)+'" aria-label="Repurchase order '+e(order.id)+'">Repurchase</button>';
 }
 export function orders(params=new URLSearchParams()) {
-  const view=params.get('view');
+  const view=params.get('view')==='receive'?'receive':null;
   const id=(params.get('id')??'').trim().toUpperCase();
   const label=Object.hasOwn(purchaseTabs,view)?purchaseTabs[view]:id?'Order details':'Purchase History';
   const nav=crumb(go('/account','My account'),label)+'<div class="page-title"><h1>'+label+'</h1></div>';
@@ -332,16 +323,14 @@ export function orders(params=new URLSearchParams()) {
       '<div class="button-row">'+back+(view==='receive'&&order?.status==='Shipped'?receivedButton(order):'')+
       (!view&&order?repurchaseButton(order):'')+'</div></div>';
   }
-  if(view==='receive'||view==='rate') {
-    const rows=purchases.filter(order=>view==='receive'?order.status===stage.status:pendingReviewItems(order).length);
-    const emptyCopy=view==='receive'?['No orders in '+stage.label,stage.empty]:
-      ['No products to rate','Products from delivered orders will appear here.'];
+  if(view==='receive') {
+    const rows=purchases.filter(order=>order.status===stage.status);
     return nav+'<div class="buyer-dashboard buyer-status-list">'+stageNav+
-      (rows.length?rows.map(order=>view==='receive'?receiveOrderRow(order,stage):rateOrderCard(order)).join(''):
-        empty(emptyCopy[0],emptyCopy[1],go('/orders','View Purchase History','btn outline')))+'</div>';
+      (rows.length?rows.map(order=>receiveOrderRow(order,stage)).join(''):
+        empty('No orders in '+stage.label,stage.empty,go('/orders','View Purchase History','btn outline')))+'</div>';
   }
   return nav+(!purchases.length?empty('No orders yet','Orders you place in this browser appear here.',go('/shop','Browse products','btn primary')):
-    '<div class="panel table-wrap"><table><thead><tr><th>Order</th><th>Products</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>'+purchases.map(o=>'<tr><td>'+e(o.id)+'</td><td>'+orderItemsPreview(o.items,{showRating:true})+'</td><td>'+e(o.date)+'</td><td>'+buyerOrderBadge(o)+'</td><td>'+cash(o.totals.total)+'</td><td><div class="purchase-history-actions">'+link(href('/orders',{id:o.id}),'View order ↗','text-link')+repurchaseButton(o)+'</div></td></tr>').join('')+'</tbody></table></div>');
+    '<div class="panel table-wrap"><table><thead><tr><th>Order</th><th>Products</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>'+purchases.map(o=>'<tr><td>'+e(o.id)+'</td><td>'+orderItemsPreview(o.items)+'</td><td>'+e(o.date)+'</td><td>'+buyerOrderBadge(o)+'</td><td>'+cash(o.totals.total)+'</td><td><div class="purchase-history-actions">'+link(href('/orders',{id:o.id}),'View order ↗','text-link')+repurchaseButton(o)+'</div></td></tr>').join('')+'</tbody></table></div>');
 }
 const buyerOrderBadge=(order,label)=>order.paymentStatus==='pending'?badge('Pending','Payment pending'):badge(order.status,label);
 export function orderDisplay(o,{buyerTracking=false}={}) {
