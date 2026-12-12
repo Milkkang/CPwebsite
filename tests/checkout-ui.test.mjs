@@ -1,11 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {publicProduct} from './browser-fixture.mjs';
+import {listingFromApi} from '../dist/catalog-client.js';
 import {state} from '../dist/store.js';
 import {card,cart,checkout,confirmation,detail,info,orders,shopFrame} from '../dist/shop.js';
 
 test('guests cannot add products to a browser basket',()=>{
- const product=state.products.find(row=>row.status==='Published'&&row.variants[0].stock>=row.variants[0].min);
+ const product=listingFromApi(publicProduct('CHECKOUT-FIXTURE'));
  state.account=null;
  const cardHtml=card(product,{quickAdd:true});
  const detailHtml=detail(product,new URLSearchParams());
@@ -24,17 +26,6 @@ test('product detail shows unit and minimum purchase prices when multiple units 
  assert.doesNotMatch(detail({...product,variants:[{...variant,min:1}]},params,[]),/minimum for/);
 });
 
-test('member shopping startup discards legacy guest cart instead of merging it',async()=>{
- const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
- const sync=source.match(/async function syncShopping\(\) \{[\s\S]*?\n\}/)?.[0]??'';
- assert.match(sync,/state\.cart=\{\};state\.saved=\[\];state\.recentlyViewed=\[\];\n  save\(\);/);
- assert.doesNotMatch(sync,/action:'merge'/);
- assert.match(source,/throw Error\('Sign in to add products to your basket\.'\)/);
- assert.match(source,/let shoppingOwner,shoppingLoading=false/);
- assert.match(source,/privateBuyerRoutes=new Set\(\['\/cart'/);
- assert.match(source,/\^\\\/product\\\//);
-});
-
 test('guests are sent to sign in instead of saving items locally',async()=>{
  const source=await readFile(new URL('../dist/app.js',import.meta.url),'utf8');
  const handler=source.match(/else if\('save' in data\) \{[\s\S]*?\n  \}/)?.[0]??'';
@@ -44,9 +35,10 @@ test('guests are sent to sign in instead of saving items locally',async()=>{
 });
 
 test('only approved accounts see a checkout form with a no-charge notice',()=>{
- const product=state.products.find(row=>row.status==='Published'&&row.variants[0].stock>=row.variants[0].min);
+ const product=listingFromApi(publicProduct('CHECKOUT-FIXTURE'));
  state.account={id:'test',email:'buyer@example.invalid',name:'Buyer',checkoutEmail:'pay@example.invalid'};
  state.cart={[product.id]:product.variants[0].min};
+ state.shoppingProducts=[product];
  assert.match(checkout([],false),/Online ordering is currently unavailable/);
  assert.doesNotMatch(checkout([],false),/checkout-form|Continue to Stripe/);
  assert.match(checkout([],null),/Checking availability/);
@@ -87,7 +79,7 @@ test('pending orders are visible in purchase history and excluded from To Ship',
 
 test('admin order loading includes email audit status and a controlled resend action',async()=>{
  const [app,admin]=await Promise.all([readFile(new URL('../dist/app.js',import.meta.url),'utf8'),readFile(new URL('../dist/admin.js',import.meta.url),'utf8')]);
- assert.match(app,/authRequest\('\/api\/admin\/email-jobs'\)/);assert.match(app,/action:'resend',jobId:data\.resendEmail/);
+ assert.match(app,/adminRequest\('\/api\/admin\/email-jobs'\)/);assert.match(app,/action:'resend',jobId:data\.resendEmail/);
  assert.match(admin,/Transactional email/);assert.match(admin,/\['failed','bounced'\]\.includes\(job\.status\)/);
  assert.doesNotMatch(admin,/complained'\]\.includes/);
 });

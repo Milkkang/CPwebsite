@@ -1,7 +1,7 @@
 import {repurchaseItems} from './repurchase.js';
 import {productFileCsv} from './import-file.js';
-import {auth,authForms,adminGate,profilePanel,passwordPanel,addressesPanel,loadAddresses,deliveryAddresses,authRequest,submitAuth,signOut,refreshSession,setAuthListener} from './auth.js';
-import {state,save,reset,escape as e,findProduct,getVariant,totals,matching,logSearch,categories,imageUrl,rememberProduct,confirmBuyerReceipt,syncAutoReceipts} from './store.js';
+import {auth,authRevision,authForms,adminGate,profilePanel,passwordPanel,addressesPanel,loadAddresses,deliveryAddresses,authRequest,submitAuth,signOut,refreshSession,setAuthListener} from './auth.js';
+import {state,adminState,clearAdminState,findAdminProduct,reset,escape as e,totals,categories,imageUrl,rememberProduct,syncAutoReceipts} from './store.js';
 import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recentlyViewedPage,confirmation,allCategories,savedPage,offers,info,missing} from './shop.js';
 import {adminPage,canShipOrder,canDeliverOrder,couponEditor,storeCoupon,saveFulfilment,saveSettings,saveHomepage,exportData,exportRevenueReport,revenueDateError,importProducts,prepareProductImport,bulkUpdate,refreshEditorPhotos} from './admin.js';
 import {initProductEditing} from './product-editing.js';
@@ -11,11 +11,11 @@ import {trackTraffic} from './site-traffic.js';
 
 const app=document.getElementById('app'), toast=document.getElementById('toast'), modal=document.getElementById('dialog');
 const imageDialog=document.getElementById('image-dialog');
-let lastPath='', lastProductView='', toastTimer, receiptTimer;
+let lastPath='', lastProductView='', toastTimer, receiptTimer, restoringPage=false;
 let renderedAdminGate=null;
 let storefront={key:'',data:null,error:null}, pendingStorefront='';
 let storefrontDeliveryLoaded=false;
-let adminProductsLoaded=false,adminProductsLoading=false,adminProductsError='';
+let adminProductsLoaded=false,adminProductsRequest,adminProductsError='';
 let homepageVersion=0,deliveryVersion=0,couponVersions=new Map();
 let ordersOwner='';
 let returnSession='',checkoutReturn,ordersRequest;
@@ -33,10 +33,10 @@ function mapOrder(row){return {id:row.number,backendId:row.id,version:row.versio
 async function loadOrders(){
  const owner=auth.account?.id;
  if(!owner||auth.recoveryOnly||ordersRequest?.owner===owner)return;
- const request={owner};ordersRequest=request;
+ const request={owner,revision:authRevision()};ordersRequest=request;
  try{
   const result=await authRequest('/api/orders');
-  if(ordersRequest===request&&auth.account?.id===owner){
+  if(ordersRequest===request&&authRevision()===request.revision){
    state.orders=result.orders.map(mapOrder);ordersOwner=owner;
   }
  }catch(error){if(ordersRequest===request)message(error.message);}
@@ -63,35 +63,41 @@ async function refreshCheckoutReturn(sessionId){
  }catch(error){result.status=error.code==='CHECKOUT_NOT_FOUND'?'unavailable':'error';}
  finally{if(active())render();}
 }
+const adminActive=revision=>revision===authRevision()&&auth.isAdmin&&!auth.recoveryOnly;
+async function adminRequest(path,data,revision=authRevision()){
+  if(!adminActive(revision))throw Error('Administrator access is required.');
+  const result=await authRequest(path,data);
+  if(!adminActive(revision))throw Error('The administrator session changed.');
+  return result;
+}
 async function loadAdminProducts() {
-  if(!auth.isAdmin||adminProductsLoading)return;
-  const owner=auth.account?.id;
-  adminProductsLoading=true;adminProductsError='';
+  if(!adminActive(authRevision())||adminProductsRequest)return;
+  const request={revision:authRevision()};
+  adminProductsRequest=request;adminProductsError='';
   try{
-    const [result,config,orderResult,emailResult,searchResult,categoryResult,trafficResult]=await Promise.all([authRequest('/api/admin/products'),authRequest('/api/admin/config'),authRequest('/api/admin/orders'),authRequest('/api/admin/email-jobs'),authRequest('/api/admin/search'),authRequest('/api/admin/categories'),authRequest('/api/admin/traffic').then(data=>({data})).catch(error=>({error:error.message}))]);
-    if(auth.account?.id!==owner||!auth.isAdmin)return;
-    state.products=result.products.map(row=>listingFromApi(row,{admin:true}));
-    state.adminCategories=categoryResult.categories;
-    categories.splice(0,categories.length,...categoryResult.categories.map(row=>[row.id,row.name,row.icon??'',row.color??'sage']));
-    state.searches=Object.fromEntries(searchResult.searches.map(row=>[row.term,{count:row.searches,misses:row.misses}]));
-    state.traffic=trafficResult.data?.traffic??null;
-    state.trafficError=trafficResult.error??'';
-    state.settings.homepage=config.homepage?.content??{};
+    const [result,config,orderResult,emailResult,searchResult,categoryResult,trafficResult]=await Promise.all([adminRequest('/api/admin/products'),adminRequest('/api/admin/config'),adminRequest('/api/admin/orders'),adminRequest('/api/admin/email-jobs'),adminRequest('/api/admin/search'),adminRequest('/api/admin/categories'),adminRequest('/api/admin/traffic').then(data=>({data})).catch(error=>({error:error.message}))]);
+    if(adminProductsRequest!==request||!adminActive(request.revision))return;
+    adminState.products=result.products.map(row=>listingFromApi(row,{admin:true}));
+    adminState.categories=categoryResult.categories.map(row=>[row.id,row.name,row.icon??'',row.color??'sage']);
+    adminState.searches=Object.fromEntries(searchResult.searches.map(row=>[row.term,{count:row.searches,misses:row.misses}]));
+    adminState.traffic=trafficResult.data?.traffic??null;
+    adminState.trafficError=trafficResult.error??'';
+    adminState.settings.homepage=config.homepage?.content??{};
     homepageVersion=config.homepage?.version??0;
-    state.settings.shipping=config.delivery?.shipping_cents??0;
-    state.settings.threshold=config.delivery?.free_threshold_cents??0;
+    adminState.settings.shipping=config.delivery?.shipping_cents??0;
+    adminState.settings.threshold=config.delivery?.free_threshold_cents??0;
     deliveryVersion=config.delivery?.version??0;
-    state.coupons=config.coupons.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:row.active}));
+    adminState.coupons=config.coupons.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:row.active}));
     couponVersions=new Map(config.coupons.map(row=>[row.code,row.version]));
     const adminOrders=orderResult.orders.map(row=>({...mapOrder(row),archivedAt:row.archivedAt,emailJobs:emailResult.jobs.filter(job=>job.orderId===row.id)}));
-    state.adminOrders=adminOrders.filter(order=>!order.archivedAt);
-    state.archivedOrders=adminOrders.filter(order=>order.archivedAt);
+    adminState.orders=adminOrders.filter(order=>!order.archivedAt);
+    adminState.archivedOrders=adminOrders.filter(order=>order.archivedAt);
     adminProductsLoaded=true;
-  }catch(error){adminProductsError=error.message;adminProductsLoaded=false;}
-  finally{adminProductsLoading=false;render();}
+  }catch(error){if(adminProductsRequest===request){adminProductsError=error.message;adminProductsLoaded=false;}}
+  finally{if(adminProductsRequest===request){adminProductsRequest=undefined;render();}}
 }
 async function writeAdminProduct(sku,version,fields,stock) {
-  const result=await authRequest('/api/admin/products',{sku,version,fields,...(stock===undefined?{}:{stock})});
+  const result=await adminRequest('/api/admin/products',{sku,version,fields,...(stock===undefined?{}:{stock})});
   const product=listingFromApi(result.product,{admin:true});
   rememberListings([product],{admin:true});
   return product;
@@ -103,19 +109,19 @@ function homepagePayload(values) {
   content.categoryIds=[...new Set(values.getAll('categoryId'))];
   content.heroProductIds=[...new Set(values.getAll('heroProductId').filter(Boolean))];
   if(!content.title||!content.primaryLabel||!content.categoryTitle||
-    content.heroProductIds.length>3||content.heroProductIds.some(id=>findProduct(id)?.status!=='Published')||
-    content.categoryIds.some(id=>!categories.some(([key])=>key===id)))throw Error('Check the homepage text, categories and banner products.');
+    content.heroProductIds.length>3||content.heroProductIds.some(id=>findAdminProduct(id)?.status!=='Published')||
+    content.categoryIds.some(id=>!adminState.categories.some(([key])=>key===id)))throw Error('Check the homepage text, categories and banner products.');
   return content;
 }
 const cents=value=>/^\d+(?:\.\d{1,2})?$/.test(String(value))?Math.round(Number(value)*100):NaN;
 function productFormPayload(form,data) {
   const one=name=>String(data.get(name)??'').trim();
   const sku=one('sku');
-  const existing=findProduct(form.dataset.id);
+  const existing=findAdminProduct(form.dataset.id);
   if(form.dataset.id&&(!existing||existing.sku!==sku))throw Error('Product no longer exists.');
   const fields={name:one('name'),brand:one('brand'),category_id:one('category'),
     description:one('description'),status:one('status'),featured:data.has('featured')};
-  if(!fields.name||!fields.brand||!categories.some(([id])=>id===fields.category_id))
+  if(!fields.name||!fields.brand||!adminState.categories.some(([id])=>id===fields.category_id))
     throw Error('Complete the product name, brand and category.');
   const image=one('image');
   if(!existing||image!==(existing.image??'')){
@@ -133,60 +139,65 @@ function productFormPayload(form,data) {
 }
 const productEditing=initProductEditing({
   app,account:()=>auth.isAdmin&&!auth.recoveryOnly?auth.account?.id:undefined,
-  render,writeProduct:writeAdminProduct,writePrices:rows=>authRequest('/api/admin/import',{rows}),
+  render,writeProduct:writeAdminProduct,writePrices:rows=>adminRequest('/api/admin/import',{rows}),
   refreshProducts:async()=>{
-    const owner=auth.account?.id;
-    const result=await authRequest('/api/admin/products');
-    if(owner===auth.account?.id&&auth.isAdmin)state.products=result.products.map(row=>listingFromApi(row,{admin:true}));
+    const result=await adminRequest('/api/admin/products');
+    adminState.products=result.products.map(row=>listingFromApi(row,{admin:true}));
   },
   fullPayload:productFormPayload,message
 });
-let shoppingOwner,shoppingLoading=false;
-let shoppingRead=0;
+let shoppingRequest,shoppingLoading=false;
 async function loadMemberShopping(signal) {
-  const owner=auth.account?.id;
-  if(!owner||auth.recoveryOnly)return;
-  const read=++shoppingRead;
-  const result=await authRequest('/api/shopping',undefined,{signal});
-  if(read!==shoppingRead||auth.account?.id!==owner||auth.recoveryOnly)return;
-  state.cart=Object.fromEntries(result.cart.map(item=>[item.sku,item.quantity]));
-  state.saved=result.saved;
-  state.recentlyViewed=result.recent.map(sku=>({id:sku,sku}));
-  rememberListings([...result.cart.map(item=>listingFromApi(item.product)),...(result.savedProducts??[]).map(listingFromApi),...(result.recentProducts??[]).map(listingFromApi)]);
-  shoppingRefreshRequired=false;
-  render();
-  return state.cart;
+  if(!auth.account||auth.recoveryOnly)return;
+  const revision=authRevision();
+  if(shoppingRequest?.revision===revision)return shoppingRequest.promise;
+  const request={revision};
+  request.promise=(async()=>{
+    const result=await authRequest('/api/shopping',undefined,{signal});
+    if(shoppingRequest!==request||authRevision()!==revision)return;
+    state.cart=Object.fromEntries(result.cart.map(item=>[item.sku,item.quantity]));
+    state.saved=result.saved;
+    state.recentlyViewed=result.recent.map(sku=>({id:sku,sku}));
+    const listings=new Map();
+    for(const row of [...(result.savedProducts??[]),...(result.recentProducts??[]),...result.cart.map(item=>item.product)]){
+      const listing=listingFromApi(row);
+      listings.set(listing.id,listing);
+    }
+    state.shoppingProducts=[...listings.values()];
+    shoppingRefreshRequired=false;
+    render();
+    return state.cart;
+  })().finally(()=>{if(shoppingRequest===request)shoppingRequest=undefined;});
+  shoppingRequest=request;
+  return request.promise;
+}
+function reloadMemberShopping(signal){
+  // A read that started before a mutation may have captured an older basket.
+  shoppingRequest=undefined;
+  return loadMemberShopping(signal);
 }
 async function syncShopping() {
-  const owner=auth.account?.id??'';
-  if(owner===shoppingOwner||shoppingLoading)return;
-  shoppingOwner=owner;
-  shoppingRefreshRequired=false;repurchaseResult=null;
-  if(!owner){state.cart={};state.saved=[];state.recentlyViewed=[];save();render();return;}
-  // Guest baskets are not supported. Clear any legacy browser basket before
-  // loading the authenticated member basket so refreshes can never merge it.
-  state.cart={};state.saved=[];state.recentlyViewed=[];
-  save();
+  const revision=authRevision();
+  if(!auth.account||auth.recoveryOnly)return;
   shoppingLoading=true;
-  try{
-    await loadMemberShopping();
-  }catch(error){message(error.message);}
-  finally{shoppingLoading=false;render();}
+  try{await loadMemberShopping();}
+  catch(error){if(authRevision()===revision){shoppingRefreshRequired=true;message(error.message);}}
+  finally{if(authRevision()===revision){shoppingLoading=false;render();}}
 }
 async function setShoppingCart(sku,quantity) {
   if(auth.account&&!auth.recoveryOnly){
     await authRequest('/api/shopping',{action:'cart',sku,quantity});
-    await loadMemberShopping();
+    await reloadMemberShopping();
     return;
   }
   throw Error('Sign in to add products to your basket.');
 }
 function storefrontKey(path,params) { return path+'?'+params.toString(); }
 function rememberListings(rows,{admin=false}={}) {
-  if(!admin&&route().path.startsWith('/admin'))return;
+  const products=admin?adminState.products:state.products;
   for(const product of rows) {
-    const index=state.products.findIndex(row=>row.id===product.id);
-    if(index<0)state.products.push(product);else state.products[index]=product;
+    const index=products.findIndex(row=>row.id===product.id);
+    if(index<0)products.push(product);else products[index]=product;
   }
 }
 function ensureStorefront(path,params) {
@@ -215,7 +226,7 @@ function ensureStorefront(path,params) {
     else if(['cart','checkout','offers'].includes(section)){
       const offers=await catalogRequest('/api/offers');
       state.coupons=offers.offers.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:true}));
-      if(state.coupon&&!state.coupons.some(coupon=>coupon.code===state.coupon)){state.coupon='';save();}
+      if(state.coupon&&!state.coupons.some(coupon=>coupon.code===state.coupon)){state.coupon='';}
       data={};
     }
     else if(section==='' ) {
@@ -330,8 +341,8 @@ function render({scroll=false,refreshProductEditor=false}={}) {
   const admin=key==='admin';
   const adminRecovery=admin&&params.get('mode')==='recover';
   const showAdminGate=admin&&(!auth.isAdmin||auth.recoveryOnly||adminRecovery);
-  if(admin&&!adminRecovery&&auth.isAdmin&&!adminProductsLoaded&&!adminProductsLoading&&!adminProductsError)loadAdminProducts();
-  if(!productEditing.beforeRender(location.hash,auth.isAdmin&&!auth.recoveryOnly&&!showAdminGate?auth.account?.id:undefined,refreshProductEditor))return;
+  if(admin&&!restoringPage&&!adminRecovery&&auth.isAdmin&&!adminProductsLoaded&&!adminProductsRequest&&!adminProductsError)loadAdminProducts();
+  if(!productEditing.beforeRender(location.hash,auth.isAdmin&&!auth.recoveryOnly&&!showAdminGate&&!restoringPage?auth.account?.id:undefined,refreshProductEditor))return;
   const productView=key==='product'?path+'?'+(params.get('sku')??''):'';
   const publicCatalog=['','shop','search','categories','category','product','cart','checkout','delivery','offers'].includes(key);
   if(publicCatalog&&path!==lastPath&&storefront.key===storefrontKey(path,params))storefront={key:'',data:null,error:null};
@@ -340,7 +351,8 @@ function render({scroll=false,refreshProductEditor=false}={}) {
   if(key!=='cart') repurchaseResult=null;
   if(key!=='checkout'||checkoutAccess?.owner!==state.account?.id)checkoutAccess=undefined;
   let body='';
-  if(publicCatalog&&!remote) body='<section class="empty" role="status"><h2>Loading catalog…</h2></section>';
+  if(restoringPage&&(admin||state.account))body='<section class="panel narrow"><p role="status">Checking your session…</p></section>';
+  else if(publicCatalog&&!remote) body='<section class="empty" role="status"><h2>Loading catalog…</h2></section>';
   else if(publicCatalog&&remote.error) body=storefrontFailure(remote.error);
   else if((auth.loading&&privateBuyerRoutes.has(path))||(shoppingLoading&&['cart','checkout','saved','recently-viewed'].includes(key)))body='<section class="panel narrow"><h1>My account</h1><p role="status">Loading your shopping list…</p></section>';
   else if(shoppingRefreshRequired&&key==='checkout')body='<section class="panel narrow"><h1>Your basket</h1><p role="status">Refresh your basket to check the latest quantities.</p><button class="btn outline" data-retry-basket>Refresh basket</button></section>';
@@ -358,7 +370,10 @@ function render({scroll=false,refreshProductEditor=false}={}) {
         const product=remote.data.product;
         if(isNewProductView(product,productView,lastProductView)){
           rememberProduct(product,params.get('sku'));
-          if(auth.account&&!auth.recoveryOnly)authRequest('/api/shopping',{action:'recent',sku:product.sku}).then(()=>loadMemberShopping()).catch(()=>{});
+          if(auth.account&&!auth.recoveryOnly){
+            const revision=authRevision();
+            authRequest('/api/shopping',{action:'recent',sku:product.sku}).then(()=>{if(revision===authRevision())return reloadMemberShopping();}).catch(()=>{});
+          }
         }
         lastProductView=productView;
         body=detail(product,params,remote.data.related);break;
@@ -467,7 +482,7 @@ document.addEventListener('submit', async event=>{
     if(shipping&&orders.some(order=>!order.tracking)){message('Enter a tracking number for each order.');return;}
     button.disabled=true;
     try{
-      const result=await authRequest('/api/admin/orders/bulk-'+(shipping?'ship':'deliver'),{orders});
+      const result=await adminRequest('/api/admin/orders/bulk-'+(shipping?'ship':'deliver'),{orders});
       if(owner!==auth.account?.id||!auth.isAdmin)return;
       if(modal.contains(form))modal.close();
       adminProductsLoaded=false;
@@ -486,7 +501,7 @@ document.addEventListener('submit', async event=>{
     }finally{button.disabled=false;}
     return;
   }
-  if(location.hash.startsWith('#/admin')) {try{await authRequest('/api/admin/access');}catch(error){await refreshSession();message(error.message);return;}}
+  if(location.hash.startsWith('#/admin')) {try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
 
   let error;
   switch(form.id) {
@@ -511,34 +526,38 @@ document.addEventListener('submit', async event=>{
       const active=state.coupons.find(c=>c.code===code&&c.active);
       if(code&&!active) {error='This coupon is unavailable.';break;}
       if(code&&!totals(undefined,code).valid) {error='The basket does not meet the coupon minimum.';break;}
-      state.coupon=code;save();render();message(code?'Coupon applied.':'Coupon cleared.');break;
+      state.coupon=code;render();message(code?'Coupon applied.':'Coupon cleared.');break;
     }
     case 'account-form':
       error='Use the secure sign-in form.';break;
     case 'checkout-pending-form': {
+      const revision=authRevision();
       const button=event.submitter;if(!button||button.disabled)break;
       button.disabled=true;
       try{
         const result=await authRequest('/api/checkout/manage',{action:button.value});
+        if(revision!==authRevision()||route().path!=='/checkout')return;
         if(result.checkoutUrl?.startsWith('https://checkout.stripe.com/')){location.assign(result.checkoutUrl);return;}
         if(result.cancelled){checkoutAccess=undefined;render();message('Checkout cancelled. Your basket is ready.');return;}
-      }catch(problem){error=problem.message;}
+      }catch(problem){if(revision===authRevision())error=problem.message;}
       button.disabled=false;break;
     }
     case 'checkout-form': {
+      const revision=authRevision();
       const button=event.submitter??form.querySelector('button');if(button)button.disabled=true;
       const status=form.querySelector('[data-checkout-status]');if(status){status.hidden=false;status.textContent='Opening Stripe checkout…';}
       try{const result=await authRequest('/api/checkout/session',{addressId:String(f.addressId),coupon:state.coupon||''});
+        if(revision!==authRevision()||route().path!=='/checkout')return;
         if(typeof result.checkoutUrl!=='string'||!result.checkoutUrl.startsWith('https://checkout.stripe.com/'))throw Error('Checkout could not be verified.');
         location.assign(result.checkoutUrl);return;
-      }catch(problem){error=problem.message;if(problem.code==='CHECKOUT_PENDING'){checkoutAccess=undefined;render();}
+      }catch(problem){if(revision!==authRevision())return;error=problem.message;if(problem.code==='CHECKOUT_PENDING'){checkoutAccess=undefined;render();}
         if(status){status.hidden=false;status.textContent=error;}if(button)button.disabled=false;}
       break;
     }
     case 'order-editor': {
-      const order=state.adminOrders.find(row=>row.id===form.dataset.order),shipItem=event.submitter?.name==='ship-item';
+      const order=adminState.orders.find(row=>row.id===form.dataset.order),shipItem=event.submitter?.name==='ship-item';
       if(!order?.backendId){error='Order not found.';break;}
-      try{await authRequest('/api/admin/orders',{orderId:order.backendId,version:order.version,status:shipItem?'Shipped':String(data.get('status')),tracking:String(data.get('tracking')??'').trim()});
+      try{await adminRequest('/api/admin/orders',{orderId:order.backendId,version:order.version,status:shipItem?'Shipped':String(data.get('status')),tracking:String(data.get('tracking')??'').trim()});
         adminProductsLoaded=false;await loadAdminProducts();message(shipItem?'Item shipped.':'Fulfilment saved.');}
       catch(problem){error=problem.message;}break;
     }
@@ -546,18 +565,18 @@ document.addEventListener('submit', async event=>{
       try{const code=String(data.get('code')??'').trim().toUpperCase(),kind=String(data.get('type')??''),number=Number(data.get('amount'));
         const amount=kind==='fixed'?cents(data.get('amount')):kind==='percent'?number:0,minimum=cents(data.get('min'));
         if(!/^[A-Z0-9_-]{1,40}$/.test(code)||!['percent','fixed','shipping'].includes(kind)||!Number.isSafeInteger(amount)||amount<0||!Number.isSafeInteger(minimum)||minimum<0)throw Error('Check the coupon code and amount.');
-        const result=await authRequest('/api/admin/config',{action:'coupon',version:form.dataset.code?couponVersions.get(code):0,code,kind,amount,minimum,active:data.has('active')});
+        const result=await adminRequest('/api/admin/config',{action:'coupon',version:form.dataset.code?couponVersions.get(code):0,code,kind,amount,minimum,active:data.has('active')});
         couponVersions.set(code,result.coupon.version);adminProductsLoaded=false;modal.close();await loadAdminProducts();message('Coupon saved.');}
       catch(problem){error=problem.message;}break;
     case 'homepage-form':
-      try{const result=await authRequest('/api/admin/config',{action:'homepage',version:homepageVersion,content:homepagePayload(data)});
-        homepageVersion=result.homepage.version;state.settings.homepage=result.homepage.content;render();message('Homepage saved.');}
+      try{const result=await adminRequest('/api/admin/config',{action:'homepage',version:homepageVersion,content:homepagePayload(data)});
+        homepageVersion=result.homepage.version;adminState.settings.homepage=result.homepage.content;storefront={key:'',data:null,error:null};render();message('Homepage saved.');}
       catch(problem){error=problem.message;}break;
     case 'settings-form':
       try{const shipping=cents(data.get('shipping')),threshold=cents(data.get('threshold'));
         if(!Number.isSafeInteger(shipping)||!Number.isSafeInteger(threshold))throw Error('Enter valid delivery amounts.');
-        const result=await authRequest('/api/admin/config',{action:'delivery',version:deliveryVersion,shipping,threshold});
-        deliveryVersion=result.delivery.version;state.settings.shipping=shipping;state.settings.threshold=threshold;render();message('Delivery settings saved.');}
+        const result=await adminRequest('/api/admin/config',{action:'delivery',version:deliveryVersion,shipping,threshold});
+        deliveryVersion=result.delivery.version;adminState.settings.shipping=shipping;adminState.settings.threshold=threshold;storefront={key:'',data:null,error:null};render();message('Delivery settings saved.');}
       catch(problem){error=problem.message;}break;
     case 'bulk-form':
       message(bulkUpdate(data));render();break;
@@ -586,7 +605,7 @@ document.addEventListener('click', async event=>{
     const shipping=data.openBulkOrder==='ship';
     const selected=new Set([...app.querySelectorAll('[data-select-order]:checked')].map(input=>input.value));
     const eligible=shipping?canShipOrder:canDeliverOrder;
-    const orders=state.adminOrders.filter(order=>selected.has(order.backendId)&&eligible(order));
+    const orders=adminState.orders.filter(order=>selected.has(order.backendId)&&eligible(order));
     if(!orders.length)return;
     const fields=orders.map(order=>{
       const field=' name="'+e(order.backendId)+'" data-order-version="'+e(order.version)+'"';
@@ -600,13 +619,13 @@ document.addEventListener('click', async event=>{
     if(!shipping)modal.querySelector('button[type=submit]').focus();
     return;
   }
-  if(location.hash.startsWith('#/admin')){try{await authRequest('/api/admin/access');}catch(error){await refreshSession();message(error.message);return;}}
+  if(location.hash.startsWith('#/admin')){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
   if('orderGroups' in data){for(const group of document.querySelectorAll('.order-date-group'))group.open=data.orderGroups==='expand';}
   else if('imagePreview' in data) openImage(button);
   else if('closeImage' in data) imageDialog.close();
   else if('save' in data) {
     const saved=state.saved.includes(data.save);
-    if(auth.account&&!auth.recoveryOnly){try{await authRequest('/api/shopping',{action:saved?'unsave':'save',sku:data.save});await loadMemberShopping();}catch(error){return message(error.message);}}
+    if(auth.account&&!auth.recoveryOnly){try{const revision=authRevision();await authRequest('/api/shopping',{action:saved?'unsave':'save',sku:data.save});if(revision!==authRevision())return;await reloadMemberShopping();}catch(error){return message(error.message);}}
     else{
       const next=location.hash.slice(1)||(isPublicCatalogPath(location.pathname)?location.pathname+location.search:'/saved');
       return navigate('/account',{next});
@@ -620,8 +639,7 @@ document.addEventListener('click', async event=>{
     let live;
     try{live=listingFromApi((await catalogRequest('/api/products/'+encodeURIComponent(sku))).product);rememberListings([live]);}
     catch(error){return message(error.message);}
-    const row=getVariant(sku);
-    if(!row) return message('This item is unavailable.');
+    const row={product:live,variant:live.variants[0]};
     const current=state.cart[sku]??0;
     const added=Math.max(1,row.variant.min-current);
     try{await setShoppingCart(sku,current+added);}catch(error){return message(error.message);}
@@ -632,11 +650,11 @@ document.addEventListener('click', async event=>{
     if(button.disabled||repurchaseRun||!auth.account||auth.recoveryOnly||route().path!=='/orders')return;
     const order=state.orders.find(row=>row.id===data.repurchase);
     if(!order)return message('Order not found in your account.');
-    const run={owner:auth.account.id};
-    const active=()=>repurchaseRun===run&&auth.account?.id===run.owner&&!auth.recoveryOnly;
+    const run={revision:authRevision(),owner:auth.account.id};
+    const active=()=>repurchaseRun===run&&authRevision()===run.revision;
     repurchaseRun=run;button.disabled=true;
     try{
-      const result=await repurchaseItems(order.items,run.owner,authRequest,()=>loadMemberShopping(AbortSignal.timeout(10000)),active);
+      const result=await repurchaseItems(order.items,run.owner,authRequest,()=>reloadMemberShopping(AbortSignal.timeout(10000)),active);
       if(!result)return;
       shoppingRefreshRequired=result.refreshFailed;
       repurchaseResult=result;
@@ -650,7 +668,7 @@ document.addEventListener('click', async event=>{
   } else if('remove' in data) {try{await setShoppingCart(data.remove,0);render();}catch(error){message(error.message);}}
   else if('resendEmail' in data) {
     if(button.disabled)return;button.disabled=true;
-    try{await authRequest('/api/admin/email-jobs',{action:'resend',jobId:data.resendEmail});adminProductsLoaded=false;await loadAdminProducts();message('Email queued for delivery.');}
+    try{await adminRequest('/api/admin/email-jobs',{action:'resend',jobId:data.resendEmail});adminProductsLoaded=false;await loadAdminProducts();message('Email queued for delivery.');}
     catch(error){button.disabled=false;message(error.message);}return;
   }
   else if('receiveOrder' in data) {
@@ -664,22 +682,23 @@ document.addEventListener('click', async event=>{
     try {await navigator.clipboard.writeText(code);message('Copied '+code+'.');}
     catch {message('Use coupon code '+code+' in your basket.');}
   } else if('orderAction' in data) {
-    const order=state.adminOrders.find(row=>row.id===data.orderId);
+    const order=adminState.orders.find(row=>row.id===data.orderId);
     if(!order?.backendId)return;
     const restock=Boolean(document.getElementById('refund-restock')?.checked);
     if(!window.confirm(data.orderAction==='refund'?'Refund this '+(order.livePayment?'':'simulated ')+'payment and close the order'+(restock?' with stock returned?':' without returning stock?'):'Cancel this unpaid order?'))return;
     button.disabled=true;
-    try{await authRequest('/api/admin/order-actions',{orderId:order.backendId,version:order.version,action:data.orderAction,restock});adminProductsLoaded=false;await loadAdminProducts();message('Order updated.');}
+    try{await adminRequest('/api/admin/order-actions',{orderId:order.backendId,version:order.version,action:data.orderAction,restock});adminProductsLoaded=false;await loadAdminProducts();message('Order updated.');}
     catch(error){message(error.message);button.disabled=false;}
   } else if('deleteCoupon' in data) {
     const code=data.deleteCoupon,version=couponVersions.get(code);
     if(button.disabled||!version||!window.confirm('Delete coupon '+code+'? The code will no longer work for new orders.'))return;
     button.disabled=true;
     try{
-      await authRequest('/api/admin/config',{action:'deleteCoupon',code,version});
+      await adminRequest('/api/admin/config',{action:'deleteCoupon',code,version});
       couponVersions.delete(code);
-      state.coupons=state.coupons.filter(coupon=>coupon.code!==code);
-      if(state.coupon===code){state.coupon='';save();}
+      adminState.coupons=adminState.coupons.filter(coupon=>coupon.code!==code);
+      storefront={key:'',data:null,error:null};
+      if(state.coupon===code){state.coupon='';}
       render();message('Coupon deleted.');
     }catch(error){button.disabled=false;message(error.message);}
   } else if('editCoupon' in data) showModal(couponEditor(data.editCoupon));
@@ -687,18 +706,23 @@ document.addEventListener('click', async event=>{
     exportRevenueReport(route().params);
     message('Revenue report generated.');
   } else if('export' in data) exportData(data.export);
-  else if('reset' in data) showModal('<div class="form-stack"><h2 id="dialog-title">Clear browser data?</h2><p>This clears the shopping data stored in this browser.</p><button class="btn primary" data-confirm-reset>Clear browser data</button></div>');
+  else if('reset' in data) showModal('<div class="form-stack"><h2 id="dialog-title">Clear browser data?</h2><p>This clears the coupon entered in this tab. Your account shopping data stays saved.</p><button class="btn primary" data-confirm-reset>Clear browser data</button></div>');
   else if('confirmReset' in data) {reset();modal.close();render();message('Browser data cleared.');}
   else if('confirmImport' in data) {
+    const pending=csvToImport,revision=authRevision();
+    if(button.disabled||!pending)return;
+    const active=()=>csvToImport===pending&&adminActive(revision);
     try {
-      const products=prepareProductImport(csvToImport);
-      const rows=products.map(p=>({sku:p.sku,version:state.products.find(old=>old.sku===p.sku)?.version??0,stock:p.variants[0].stock,
+      const products=prepareProductImport(pending.text);
+      const rows=products.map(p=>({sku:p.sku,version:adminState.products.find(old=>old.sku===p.sku)?.version??0,stock:p.variants[0].stock,
        fields:{name:p.name,variant_name:p.variants[0].name,brand:p.brand,category_id:p.category,description:p.description,keywords:p.keywords,status:p.status,featured:p.featured,image_url:p.image,original_image_url:p.original,r2_image_url:p.r2,price_cents:p.variants[0].price,min_quantity:p.variants[0].min}}));
       button.disabled=true;
-      const result=await authRequest('/api/admin/import',{rows});
-      modal.close();adminProductsLoaded=false;await loadAdminProducts();message(result.count+' products imported.');
-    } catch(error) {button.disabled=false;message(error.message);}
-    csvToImport=undefined;
+      const result=await adminRequest('/api/admin/import',{rows});
+      if(!active())return;
+      modal.close();adminProductsLoaded=false;await loadAdminProducts();
+      if(active())message(result.count+' products imported.');
+    } catch(error) {if(active()){button.disabled=false;message(error.message);}}
+    finally{if(active())csvToImport=undefined;}
   } else if('close' in data) {csvToImport=undefined;modal.close();}
 });
 let editorPreviewTimer;
@@ -716,7 +740,7 @@ document.addEventListener('change',async event=>{
     for(const card of input.form.querySelectorAll('[data-checkout-address]'))card.hidden=card.dataset.checkoutAddress!==input.value;
     return;
   }
-  if(location.hash.startsWith('#/admin')){try{await authRequest('/api/admin/access');}catch(error){await refreshSession();message(error.message);return;}}
+  if(location.hash.startsWith('#/admin')){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
   if(input.id==='category-filter') {
     const q=route().params.get('q');
     goTo(input.value===href('/shop')&&q?href('/shop',{q}):input.value);
@@ -732,28 +756,56 @@ document.addEventListener('change',async event=>{
     input.value='';
     if(file.size>2*1024*1024) {message('Use a CSV below 2 MB.');return;}
     try {
-      csvToImport=await productFileCsv(file);
+      const revision=authRevision();
+      const csv=await productFileCsv(file);
+      if(!adminActive(revision))return;
+      csvToImport={text:csv};
       showModal('<div class="form-stack"><h2 id="dialog-title">Import products?</h2><p>'+e(file.name)+' will add products or update matching SKUs.</p><button type="button" class="btn primary" data-confirm-import>Import products</button></div>');
     } catch(error) {message(error.message||'The file could not be read.');}
   }
 });
+async function refreshVisiblePage(){
+  storefront={key:'',data:null,error:null};
+  await refreshSession();
+  if(!productEditing.isEditing())adminProductsLoaded=false;
+  restoringPage=false;
+  if(auth.account&&!auth.recoveryOnly)loadMemberShopping().catch(()=>{});
+  render();
+}
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'){storefront={key:'',data:null,error:null};if(!productEditing.isEditing())adminProductsLoaded=false;refreshSession().then(()=>{if(auth.account)loadMemberShopping().catch(()=>{});});render();}
+  if(document.visibilityState==='visible')void refreshVisiblePage();
 });
-window.addEventListener('pageshow',event=>{if(event.persisted){storefront={key:'',data:null,error:null};refreshSession().then(()=>{if(auth.account)loadMemberShopping().catch(()=>{});});render();}});
+window.addEventListener('pageshow',event=>{
+  if(!event.persisted)return;
+  restoringPage=true;render();void refreshVisiblePage();
+});
 window.addEventListener('hashchange',()=>{if(redirectLegacyCatalog())return;if(imageDialog.open)imageDialog.close();if(modal.open)modal.close();render({scroll:true});});
-let lastSignedInAccount;
+let lastAuthRevision=authRevision();
 setAuthListener(()=>{
+ const revision=authRevision();
  const owner=auth.recoveryOnly?undefined:auth.account?.id;
- if(owner!==lastSignedInAccount){
-  if(lastSignedInAccount){returnSession='';checkoutReturn=undefined;}
-  lastSignedInAccount=owner;repurchaseRun=undefined;repurchaseResult=null;shoppingRefreshRequired=false;
-  state.orders=[];state.adminOrders=[];state.archivedOrders=[];ordersOwner='';ordersRequest=undefined;
-  adminProductsLoaded=false;adminProductsError='';
+ if(revision!==lastAuthRevision){
+  lastAuthRevision=revision;
+  returnSession='';checkoutReturn=undefined;checkoutAccess=undefined;
+  repurchaseRun=undefined;repurchaseResult=null;shoppingRefreshRequired=false;
+  state.orders=[];ordersOwner='';ordersRequest=undefined;
+  state.cart={};state.saved=[];state.recentlyViewed=[];state.shoppingProducts=[];state.coupon='';
+  shoppingRequest=undefined;shoppingLoading=false;
+  clearAdminState();productEditing.clearSession();
+  if(modal.open)modal.close();
+  modal.innerHTML='';
+  if(imageDialog.open)imageDialog.close();
+  const imageTitle=imageDialog.querySelector?.('h2'),image=imageDialog.querySelector?.('img');
+  if(imageTitle)imageTitle.textContent='';
+  if(image){image.removeAttribute('src');image.dataset.imageFallbacks='[]';image.hidden=true;}
+  clearTimeout(toastTimer);toast.textContent='';toast.hidden=true;
+  csvToImport=undefined;
+  adminProductsLoaded=false;adminProductsError='';adminProductsRequest=undefined;
+  homepageVersion=0;deliveryVersion=0;couponVersions.clear();
+  if(owner)void syncShopping();
  }
- if(!auth.isAdmin||auth.recoveryOnly){state.adminOrders=[];state.archivedOrders=[];adminProductsLoaded=false;}
  if(owner&&owner!==ordersOwner&&ordersRequest?.owner!==owner)loadOrders();
- render();syncShopping();
+ render();
 });
 if(!redirectLegacyCatalog()){
   render();

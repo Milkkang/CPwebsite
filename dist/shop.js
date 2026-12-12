@@ -49,13 +49,13 @@ export function photo(p, style='', variant, reference) {
 export function productLabel(p, content, variant) {
   return '<span class="table-product">'+photo(p,'thumb',variant)+'<span class="product-label">'+content+'</span></span>';
 }
-export function orderItemLabel(item) {
-  const p=findProduct(item.productId)??{name:item.name};
+export function orderItemLabel(item,lookup=findProduct) {
+  const p=lookup(item.productId)??{name:item.name};
   const variant=p.variants?.find(v=>v.sku===item.sku);
   const image=imageUrl(item.image)||variant?.image;
   return productLabel(p,'<b>'+e(item.name)+'</b><small>'+e(item.option)+' × '+item.qty+'</small>',{image});
 }
-export const orderItemsPreview = items => '<ul class="item-previews">'+items.map(item=>'<li>'+orderItemLabel(item)+'</li>').join('')+'</ul>';
+export const orderItemsPreview = (items,lookup=findProduct) => '<ul class="item-previews">'+items.map(item=>'<li>'+orderItemLabel(item,lookup)+'</li>').join('')+'</ul>';
 const logo=()=>go('/','<span class="mark" aria-hidden="true"></span><span>CP <b>Value Mart</b></span>','logo');
 export function shopFrame(body, query='', {showDeliveryThreshold=false}={}) {
   const items=Object.values(state.cart).reduce((a,b)=>a+b,0);
@@ -230,7 +230,7 @@ function buyerShortcut(label,glyph,destination,count,active=false) {
 function purchaseShortcuts(orders) {
   const items=Object.values(state.cart).reduce((sum,qty)=>sum+qty,0);
   const shortcuts=[
-    ['Saved Items','heart',href('/saved'),state.products.filter(p=>p.status==='Published'&&state.saved.includes(p.id)).length],
+    ['Saved Items','heart',href('/saved'),state.shoppingProducts.filter(p=>p.status==='Published'&&state.saved.includes(p.id)).length],
     ['In Cart','bag',href('/cart'),items],
     ['To Receive','truck',href('/orders',{view:'receive'}),orders.filter(o=>o.paymentStatus==='paid'&&o.status==='Shipped').length],
     ['Coupon','coupon',href('/offers'),state.coupons.filter(c=>c.active).length]
@@ -333,13 +333,13 @@ export function orders(params=new URLSearchParams()) {
     '<div class="panel table-wrap"><table><thead><tr><th>Order</th><th>Products</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead><tbody>'+purchases.map(o=>'<tr><td>'+e(o.id)+'</td><td>'+orderItemsPreview(o.items)+'</td><td>'+e(o.date)+'</td><td>'+buyerOrderBadge(o)+'</td><td>'+cash(o.totals.total)+'</td><td><div class="purchase-history-actions">'+link(href('/orders',{id:o.id}),'View order ↗','text-link')+repurchaseButton(o)+'</div></td></tr>').join('')+'</tbody></table></div>');
 }
 const buyerOrderBadge=(order,label)=>order.paymentStatus==='pending'?badge('Pending','Payment pending'):badge(order.status,label);
-export function orderDisplay(o,{buyerTracking=false}={}) {
+export function orderDisplay(o,{buyerTracking=false,lookup=findProduct}={}) {
   if(!o) return '';
   const stage=buyerTracking?trackingStages.find(item=>item.status===o.status):null;
   const tracking=o.tracking||(buyerTracking&&o.status!=='Processing'?'Not available':'Awaiting shipment');
   return '<div class="panel order-display"><div class="section-title"><div><h2>'+e(o.id)+'</h2><p class="subtle">'+e(o.date)+'</p></div>'+buyerOrderBadge(o,buyerTracking&&o.status==='Delivered'?'Received':stage?.label)+'</div>'+
     (o.status==='Cancelled'||o.paymentStatus==='pending'?'':buyerTracking?buyerTrackingSteps(o.status):'<ol class="tracking-steps">'+statusList.slice(0,3).map((s,i)=>'<li class="'+(i<=statusList.indexOf(o.status)?'done':'')+'">'+s+'</li>').join('')+'</ol>')+
-    '<p class="subtle">'+(o.livePayment?'':'Simulated order · No charge. ')+'Payment status: '+e(o.paymentStatus??'unverified')+'</p><p>Tracking number <strong>'+e(tracking)+'</strong></p><ul class="order-items">'+o.items.map(i=>'<li>'+orderItemLabel(i)+'<strong>'+cash(i.price*i.qty)+'</strong></li>').join('')+'</ul><p class="order-total">Total <strong>'+cash(o.totals.total)+'</strong></p></div>';
+    '<p class="subtle">'+(o.livePayment?'':'Simulated order · No charge. ')+'Payment status: '+e(o.paymentStatus??'unverified')+'</p><p>Tracking number <strong>'+e(tracking)+'</strong></p><ul class="order-items">'+o.items.map(i=>'<li>'+orderItemLabel(i,lookup)+'<strong>'+cash(i.price*i.qty)+'</strong></li>').join('')+'</ul><p class="order-total">Total <strong>'+cash(o.totals.total)+'</strong></p></div>';
 }
 export function confirmation(params,result) {
   const id=result?.orderNumber??(params.get('id')??'').trim().toUpperCase();
@@ -368,7 +368,7 @@ export function confirmation(params,result) {
   return crumb('Checkout')+empty('Order not found','Check your purchase history.',history);
 }
 export const savedPage=()=>crumb(go('/account','My Account'),'Saved items')+'<div class="page-title"><h1>Saved items</h1></div>'+
-  (state.products.some(p=>p.status==='Published'&&state.saved.includes(p.id))?grid(state.products.filter(p=>p.status==='Published'&&state.saved.includes(p.id))):empty('No saved items','Save products using the heart on any product card.',go('/shop','Browse products','btn primary')));
+  (state.shoppingProducts.some(p=>p.status==='Published'&&state.saved.includes(p.id))?grid(state.shoppingProducts.filter(p=>p.status==='Published'&&state.saved.includes(p.id))):empty('No saved items','Save products using the heart on any product card.',go('/shop','Browse products','btn primary')));
 export function offers() {
   const active=state.coupons.filter(c=>c.active);
   return crumb(go('/account','My Account'),'Offers')+'<div class="page-title"><h1>Offers</h1></div>'+

@@ -11,6 +11,10 @@ export function browserFixture(t,initial,respond){
  };
  const app={innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[]};
  const dialog={open:false,close(){this.open=false;},contains:()=>false};
+ const imageTitle={textContent:''};
+ const image={dataset:{imageFallbacks:'[]'},removeAttribute(name){delete this[name];}};
+ const imageDialog={...dialog,querySelector:selector=>selector==='h2'?imageTitle:selector==='img'?image:null};
+ const toast={hidden:true,textContent:''};
  const history={state:null,replaceState(state,_title,url){this.state=state;open(url,false);}};
  const bucket=()=>({
   values:new Map(),
@@ -22,7 +26,7 @@ export function browserFixture(t,initial,respond){
  });
  const localStorage=bucket(),sessionStorage=bucket();
  const document={visibilityState:'visible',body:{classList:{toggle(){}}},
-  getElementById:id=>id==='app'?app:dialog,querySelectorAll:()=>[],
+  getElementById:id=>({app,toast,dialog,'image-dialog':imageDialog}[id]??dialog),querySelectorAll:()=>[],
   addEventListener:(event,callback,capture)=>{if(!capture)documentListeners.set(event,callback);}
  };
  const window={addEventListener:(event,callback)=>windowListeners.set(event,callback),scrollTo(){}};
@@ -40,7 +44,7 @@ export function browserFixture(t,initial,respond){
   return respond(url,body);
  });
  open(initial,false);
- return {app,requests,localStorage,sessionStorage,open,documentListeners,windowListeners,
+ return {app,dialog,imageDialog,imageTitle,image,toast,requests,localStorage,sessionStorage,open,documentListeners,windowListeners,
   get location(){return location;},
   click(dataset,button={dataset,disabled:false}){return documentListeners.get('click')({target:{closest:()=>button}});}
  };
