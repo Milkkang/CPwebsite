@@ -255,6 +255,7 @@ export async function handleAuth(request,env) {
   const data=await bodyJSON(request), action=field(data,'action',1,20);
   if('user_id'in data)bad();
   if(action==='merge') {
+   if('accountId'in data&&data.accountId!==who.account.id)throw new ApiError(409,'ACCOUNT_CHANGED','Your account changed. Check your order history and basket.');
    if(!Array.isArray(data.items)||data.items.length>100||data.items.some(item=>!item||typeof item!=='object'||!(/^[A-Za-z0-9_-]{1,100}$/).test(item.sku)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>100000))bad();
    const r=await db(env,'rpc/merge_member_cart',{method:'POST',body:{p_user:who.account.id,p_items:data.items},allowFailure:true});
    if(!r.ok)throw new ApiError(409,'CART_CHANGED','Some items changed. Refresh your basket and try again.');

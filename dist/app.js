@@ -1,7 +1,8 @@
+import {repurchaseItems} from './repurchase.js';
 import {productFileCsv} from './import-file.js';
 import {auth,authForms,adminGate,profilePanel,passwordPanel,addressesPanel,loadAddresses,deliveryAddresses,authRequest,submitAuth,signOut,refreshSession,setAuthListener} from './auth.js';
-import {state,save,reset,escape as e,findProduct,getVariant,totals,matching,logSearch,categories,imageUrl,rememberProduct,confirmBuyerReceipt,reviewItem,saveBuyerReview,syncAutoReceipts,repurchaseOrder} from './store.js';
-import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recentlyViewedPage,buyerReviewDialog,confirmation,allCategories,savedPage,offers,info,missing} from './shop.js';
+import {state,save,reset,escape as e,findProduct,getVariant,totals,matching,logSearch,categories,imageUrl,rememberProduct,confirmBuyerReceipt,syncAutoReceipts} from './store.js';
+import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recentlyViewedPage,confirmation,allCategories,savedPage,offers,info,missing} from './shop.js';
 import {adminPage,canShipOrder,canDeliverOrder,couponEditor,storeCoupon,saveFulfilment,saveSettings,saveHomepage,exportData,exportRevenueReport,revenueDateError,importProducts,prepareProductImport,bulkUpdate,refreshEditorPhotos} from './admin.js';
 import {initProductEditing} from './product-editing.js';
 import {listingFromApi,catalogRequest,catalogQuery,isNewProductView} from './catalog-client.js';
@@ -141,21 +142,26 @@ const productEditing=initProductEditing({
   fullPayload:productFormPayload,message
 });
 let shoppingOwner,shoppingLoading=false;
-async function loadMemberShopping() {
+let shoppingRead=0;
+async function loadMemberShopping(signal) {
   const owner=auth.account?.id;
   if(!owner||auth.recoveryOnly)return;
-  const result=await authRequest('/api/shopping');
-  if(auth.account?.id!==owner)return;
+  const read=++shoppingRead;
+  const result=await authRequest('/api/shopping',undefined,{signal});
+  if(read!==shoppingRead||auth.account?.id!==owner||auth.recoveryOnly)return;
   state.cart=Object.fromEntries(result.cart.map(item=>[item.sku,item.quantity]));
   state.saved=result.saved;
   state.recentlyViewed=result.recent.map(sku=>({id:sku,sku}));
   rememberListings([...result.cart.map(item=>listingFromApi(item.product)),...(result.savedProducts??[]).map(listingFromApi),...(result.recentProducts??[]).map(listingFromApi)]);
+  shoppingRefreshRequired=false;
   render();
+  return state.cart;
 }
 async function syncShopping() {
   const owner=auth.account?.id??'';
   if(owner===shoppingOwner||shoppingLoading)return;
   shoppingOwner=owner;
+  shoppingRefreshRequired=false;repurchaseResult=null;
   if(!owner){state.cart={};state.saved=[];state.recentlyViewed=[];save();render();return;}
   // Guest baskets are not supported. Clear any legacy browser basket before
   // loading the authenticated member basket so refreshes can never merge it.
@@ -299,7 +305,9 @@ function route() {
     params={next:routePath(destination,params)};
     destination='/account';
   }
-  if(destination!==path) history.replaceState(history.state,'',href(destination,params));
+  const retiredRating=destination==='/orders'&&params.view==='rate';
+  if(retiredRating)delete params.view;
+  if(destination!==path||retiredRating) history.replaceState(history.state,'',href(destination,params));
   return {path:destination,params:new URLSearchParams(params)};
 }
 function returnAfterSignIn(next) {
@@ -335,6 +343,7 @@ function render({scroll=false,refreshProductEditor=false}={}) {
   if(publicCatalog&&!remote) body='<section class="empty" role="status"><h2>Loading catalog…</h2></section>';
   else if(publicCatalog&&remote.error) body=storefrontFailure(remote.error);
   else if((auth.loading&&privateBuyerRoutes.has(path))||(shoppingLoading&&['cart','checkout','saved','recently-viewed'].includes(key)))body='<section class="panel narrow"><h1>My account</h1><p role="status">Loading your shopping list…</p></section>';
+  else if(shoppingRefreshRequired&&key==='checkout')body='<section class="panel narrow"><h1>Your basket</h1><p role="status">Refresh your basket to check the latest quantities.</p><button class="btn outline" data-retry-basket>Refresh basket</button></section>';
   else if(showAdminGate) body=adminGate(params);
   else if(admin) body=
     !adminProductsLoaded?'<main class="wrap" id="main"><section class="panel narrow"><h1>Products</h1><p role="status">'+e(adminProductsError||'Loading shared product data…')+'</p>'+(adminProductsError?'<button class="btn outline" data-retry-admin>Retry</button>':'')+'</section></main>':
@@ -349,12 +358,12 @@ function render({scroll=false,refreshProductEditor=false}={}) {
         const product=remote.data.product;
         if(isNewProductView(product,productView,lastProductView)){
           rememberProduct(product,params.get('sku'));
-          if(auth.account&&!auth.recoveryOnly)authRequest('/api/shopping',{action:'recent',sku:product.sku}).then(loadMemberShopping).catch(()=>{});
+          if(auth.account&&!auth.recoveryOnly)authRequest('/api/shopping',{action:'recent',sku:product.sku}).then(()=>loadMemberShopping()).catch(()=>{});
         }
         lastProductView=productView;
         body=detail(product,params,remote.data.related);break;
       }
-      case 'cart': body=cart(repurchaseResult);break;
+      case 'cart': body=cart(repurchaseResult,{refreshRequired:shoppingRefreshRequired});break;
       case 'checkout': {
         if(state.account&&!checkoutAccess)loadCheckoutAccess(state.account.id);
         if(checkoutAccess?.available&&deliveryAddresses()===null)queueMicrotask(loadAddresses);
@@ -411,7 +420,7 @@ function showModal(content) {
   modal.querySelector('input, select, [data-confirm-reset], [data-confirm-import]')?.focus();
 }
 const cleanParams = obj => Object.fromEntries(Object.entries(obj).filter(([,v])=>typeof v==='string'&&v.trim()).map(([k,v])=>[k,v.trim()]));
-let csvToImport, repurchaseResult;
+let csvToImport, repurchaseResult, repurchaseRun, shoppingRefreshRequired=false;
 
 function updateOrderSelection(input) {
   const selectPage=app.querySelector('[data-select-page-orders]');
@@ -526,9 +535,6 @@ document.addEventListener('submit', async event=>{
         if(status){status.hidden=false;status.textContent=error;}if(button)button.disabled=false;}
       break;
     }
-    case 'buyer-review-form':
-      error=saveBuyerReview(form.dataset.order,form.dataset.sku,Number(f.rating),f.comment);
-      if(!error) {modal.close();render();message('Rating submitted.');} break;
     case 'order-editor': {
       const order=state.adminOrders.find(row=>row.id===form.dataset.order),shipItem=event.submitter?.name==='ship-item';
       if(!order?.backendId){error='Order not found.';break;}
@@ -562,6 +568,7 @@ document.addEventListener('click', async event=>{
   const button=event.target.closest('button');
   if(!button) return;
   const data=button.dataset;
+  if('retryBasket' in data){try{await loadMemberShopping();}catch(error){message(error.message);}return;}
   if('authRetry'in data){await refreshSession();return;}
   if('signOut' in data){
     if(button.disabled)return;
@@ -622,11 +629,20 @@ document.addEventListener('click', async event=>{
     [...document.querySelectorAll('[data-quick-add]')].find(b=>b.dataset.quickAdd===sku)?.focus({preventScroll:true});
     message('Added '+added+' × '+row.product.name+' ('+row.variant.name+') to your basket.');
   } else if('repurchase' in data) {
-    const result=repurchaseOrder(data.repurchase);
-    if(result.error) return message(result.error);
-    repurchaseResult=result;
-    navigate('/cart');
-    if(result.added&&!result.skipped.length) message('Previous items added to your basket.');
+    if(button.disabled||repurchaseRun||!auth.account||auth.recoveryOnly||route().path!=='/orders')return;
+    const order=state.orders.find(row=>row.id===data.repurchase);
+    if(!order)return message('Order not found in your account.');
+    const run={owner:auth.account.id};
+    const active=()=>repurchaseRun===run&&auth.account?.id===run.owner&&!auth.recoveryOnly;
+    repurchaseRun=run;button.disabled=true;
+    try{
+      const result=await repurchaseItems(order.items,run.owner,authRequest,()=>loadMemberShopping(AbortSignal.timeout(10000)),active);
+      if(!result)return;
+      shoppingRefreshRequired=result.refreshFailed;
+      repurchaseResult=result;
+      navigate('/cart');
+    }catch(error){if(active())message(error.message);}
+    finally{if(repurchaseRun===run)repurchaseRun=undefined;button.disabled=false;}
   } else if('quantity' in data) {
     const sku=data.quantity;
     const qty=state.cart[sku]+Number(data.delta);
@@ -643,10 +659,6 @@ document.addEventListener('click', async event=>{
     button.disabled=true;
     try{await authRequest('/api/orders/receipt',{orderId:order.backendId,version:order.version});await loadOrders();navigate('/orders',{view:'receive',stage:'delivered'});message('Receipt confirmed.');}
     catch(error){button.disabled=false;message(error.message);}
-  } else if('rateOrder' in data) {
-    const item=reviewItem(data.rateOrder,data.rateSku);
-    if(item) showModal(buyerReviewDialog(data.rateOrder,item));
-    else message('This item is unavailable for review.');
   } else if('copy' in data) {
     const code=data.copy;
     try {await navigator.clipboard.writeText(code);message('Copied '+code+'.');}
@@ -735,7 +747,7 @@ setAuthListener(()=>{
  const owner=auth.recoveryOnly?undefined:auth.account?.id;
  if(owner!==lastSignedInAccount){
   if(lastSignedInAccount){returnSession='';checkoutReturn=undefined;}
-  lastSignedInAccount=owner;
+  lastSignedInAccount=owner;repurchaseRun=undefined;repurchaseResult=null;shoppingRefreshRequired=false;
   state.orders=[];state.adminOrders=[];state.archivedOrders=[];ordersOwner='';ordersRequest=undefined;
   adminProductsLoaded=false;adminProductsError='';
  }

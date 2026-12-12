@@ -170,10 +170,11 @@ test('default address mutations derive ownership from the session and reject ano
 });
 
 test('shopping writes use the verified session owner and reject invalid guest or cross-site requests',async()=>{
- const cookie='__Host-cvm-session='+'9'.repeat(64);let setBody;
+ const cookie='__Host-cvm-session='+'9'.repeat(64);let setBody,mergeBody;
  await mocked(async(url,options)=>{
   if(url.includes('resolve_web_session'))return Response.json({account,isAdmin:false,recoveryOnly:false});
   if(url.includes('set_member_cart')){setBody=JSON.parse(options.body);return Response.json({sku:'SKU_1',quantity:2});}
+  if(url.includes('merge_member_cart')){mergeBody=JSON.parse(options.body);return Response.json({merged:[],skipped:[]});}
   if(url.includes('read_member_shopping'))return Response.json({cart:[],saved:[],recent:[]});
   throw Error('Unexpected database request');
  },async()=>{
@@ -184,6 +185,13 @@ test('shopping writes use the verified session owner and reject invalid guest or
   assert.deepEqual(setBody,{p_user:userId,p_sku:'SKU_1',p_quantity:2});
   assert.equal((await run('/api/shopping',{action:'cart',sku:'SKU_1',quantity:-1},{cookie})).status,400);
   assert.equal((await run('/api/shopping',undefined,{cookie})).status,200);
+  const items=[{sku:'SKU_1',quantity:2}];
+  const changed=await run('/api/shopping',{action:'merge',accountId:'old-account',items},{cookie});
+  assert.equal(changed.status,409);assert.equal((await changed.json()).error.code,'ACCOUNT_CHANGED');
+  assert.equal(mergeBody,undefined);
+  assert.equal((await run('/api/shopping',{action:'merge',accountId:userId,items},{cookie})).status,200);
+  assert.deepEqual(mergeBody,{p_user:userId,p_items:items});
+  assert.equal((await run('/api/shopping',{action:'merge',items},{cookie})).status,200);
  });
 });
 
