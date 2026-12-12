@@ -45,7 +45,7 @@ function splitProducts(products) {
 function initialStore() {
   const products = splitProducts(catalogProducts);
   return {
-    products,orders:[],adminOrders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,searches:{},coupon:'',
+    products,orders:[],adminOrders:[],archivedOrders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,searches:{},coupon:'',
     settings:{shipping:390,threshold:5000},
     coupons:[]
   };
@@ -67,10 +67,10 @@ try {
   }
 } catch { state=initialStore(); }
 // Order and account information is scoped to the current signed-in browser session.
-state.account=null;state.orders=[];state.adminOrders=[];
+state.account=null;state.orders=[];state.adminOrders=[];state.archivedOrders=[];
 save();
 export function save() {
-  try { localStorage.setItem(key,JSON.stringify({...state,account:null,orders:[],adminOrders:[],
+  try { localStorage.setItem(key,JSON.stringify({...state,account:null,orders:[],adminOrders:[],archivedOrders:[],
     ...(state.account?{cart:{},saved:[],recentlyViewed:[]}:{})})); } catch {}
 }
 export function reset() { state=initialStore(); save(); }

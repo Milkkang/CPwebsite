@@ -82,7 +82,9 @@ async function loadAdminProducts() {
     deliveryVersion=config.delivery?.version??0;
     state.coupons=config.coupons.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:row.active}));
     couponVersions=new Map(config.coupons.map(row=>[row.code,row.version]));
-    state.adminOrders=orderResult.orders.map(row=>({...mapOrder(row),emailJobs:emailResult.jobs.filter(job=>job.orderId===row.id)}));
+    const adminOrders=orderResult.orders.map(row=>({...mapOrder(row),archivedAt:row.archivedAt,emailJobs:emailResult.jobs.filter(job=>job.orderId===row.id)}));
+    state.adminOrders=adminOrders.filter(order=>!order.archivedAt);
+    state.archivedOrders=adminOrders.filter(order=>order.archivedAt);
     adminProductsLoaded=true;
   }catch(error){adminProductsError=error.message;adminProductsLoaded=false;}
   finally{adminProductsLoading=false;render();}
@@ -734,10 +736,10 @@ setAuthListener(()=>{
  if(owner!==lastSignedInAccount){
   if(lastSignedInAccount){returnSession='';checkoutReturn=undefined;}
   lastSignedInAccount=owner;
-  state.orders=[];state.adminOrders=[];ordersOwner='';ordersRequest=undefined;
+  state.orders=[];state.adminOrders=[];state.archivedOrders=[];ordersOwner='';ordersRequest=undefined;
   adminProductsLoaded=false;adminProductsError='';
  }
- if(!auth.isAdmin||auth.recoveryOnly){state.adminOrders=[];adminProductsLoaded=false;}
+ if(!auth.isAdmin||auth.recoveryOnly){state.adminOrders=[];state.archivedOrders=[];adminProductsLoaded=false;}
  if(owner&&owner!==ordersOwner&&ordersRequest?.owner!==owner)loadOrders();
  render();syncShopping();
 });

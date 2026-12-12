@@ -45,6 +45,28 @@ test('Orders is a dedicated paged tab with group controls and contextual detail 
   assert.match(html,/origin=orders/);assert.match(html,/sort=oldest/);
  }finally{state.adminOrders=old;}
 });
+test('archived test orders stay out of daily lists and retain a read-only detail',()=>{
+ const active=state.adminOrders, archived=state.archivedOrders;
+ try{
+  state.adminOrders=[];
+  const trial={id:'CVM-1028',backendId:'trial',date:'2026-12-02',name:'QA',email:'qa@example.invalid',status:'Cancelled',
+   paymentStatus:'refunded',livePayment:true,archivedAt:'2026-12-12T03:00:00Z',items:[],totals:{subtotal:99,shipping:0,discount:0,total:99}};
+  state.archivedOrders=[trial,{...trial,id:'CVM-1001',status:'Processing',paymentStatus:'paid',livePayment:false}];
+  const orders=adminPage('orders',undefined,new URLSearchParams());
+  assert.match(orders,/0 orders · Singapore time/);
+  assert.match(orders,/view=archive/);
+  assert.doesNotMatch(orders,/CVM-1028|CVM-1001/);
+  const archive=adminPage('orders',undefined,new URLSearchParams('view=archive'));
+  assert.match(archive,/2 orders · Singapore time/);
+  assert.match(archive,/CVM-1028/);
+  assert.match(archive,/name="view" value="archive"/);
+  assert.doesNotMatch(archive,/data-select-order|data-open-bulk-order/);
+  const detail=adminPage('orders','CVM-1028',new URLSearchParams());
+  assert.match(detail,/Archived test order · Stripe live-mode checkout/);
+  assert.match(detail,/Refunded/);
+  assert.doesNotMatch(detail,/id="order-editor"|data-order-action|data-resend-email/);
+ }finally{state.adminOrders=active;state.archivedOrders=archived;}
+});
 test('date filtering and monthly test sales exclude cancelled and unpaid orders',()=>{
  const old=state.adminOrders;
  try{
