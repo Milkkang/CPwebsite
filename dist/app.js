@@ -1,9 +1,9 @@
 import {repurchaseItems} from './repurchase.js';
 import {productFileCsv} from './import-file.js';
 import {auth,authRevision,authForms,adminGate,profilePanel,passwordPanel,addressesPanel,loadAddresses,deliveryAddresses,authRequest,submitAuth,signOut,refreshSession,setAuthListener} from './auth.js';
-import {state,adminState,clearAdminState,findAdminProduct,reset,escape as e,totals,categories,imageUrl,rememberProduct,syncAutoReceipts} from './store.js';
+import {state,adminState,clearAdminState,findAdminProduct,reset,escape as e,totals,categories,imageUrl,rememberProduct} from './store.js';
 import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recentlyViewedPage,confirmation,allCategories,savedPage,offers,info,missing} from './shop.js';
-import {adminPage,canShipOrder,canDeliverOrder,couponEditor,storeCoupon,saveFulfilment,saveSettings,saveHomepage,exportData,exportRevenueReport,revenueDateError,importProducts,prepareProductImport,bulkUpdate,refreshEditorPhotos} from './admin.js';
+import {adminPage,adminLoadStatus,adminEmailPanel,adminOrderSummary,canShipOrder,canDeliverOrder,couponEditor,exportData,exportRevenueReport,revenueDateError,prepareProductImport,refreshEditorPhotos} from './admin.js';
 import {initProductEditing} from './product-editing.js';
 import {listingFromApi,catalogRequest,catalogQuery,isNewProductView} from './catalog-client.js';
 import {isPublicCatalogPath,routePath,storefrontLocation,legacyCatalogDestination} from './storefront-routes.js';
@@ -11,11 +11,11 @@ import {trackTraffic} from './site-traffic.js';
 
 const app=document.getElementById('app'), toast=document.getElementById('toast'), modal=document.getElementById('dialog');
 const imageDialog=document.getElementById('image-dialog');
-let lastPath='', lastProductView='', toastTimer, receiptTimer, restoringPage=false;
+let lastPath='', lastProductView='', toastTimer, restoringPage=false;
 let renderedAdminGate=null;
 let storefront={key:'',data:null,error:null}, pendingStorefront='';
 let storefrontDeliveryLoaded=false;
-let adminProductsLoaded=false,adminProductsRequest,adminProductsError='';
+const adminRequests=new Map();
 let homepageVersion=0,deliveryVersion=0,couponVersions=new Map();
 let ordersOwner='';
 let returnSession='',checkoutReturn,ordersRequest;
@@ -37,10 +37,10 @@ async function loadOrders(){
  try{
   const result=await authRequest('/api/orders');
   if(ordersRequest===request&&authRevision()===request.revision){
-   state.orders=result.orders.map(mapOrder);ordersOwner=owner;
+   state.orders=result.orders.map(mapOrder);
   }
  }catch(error){if(ordersRequest===request)message(error.message);}
- finally{if(ordersRequest===request){ordersRequest=undefined;render();}}
+ finally{if(ordersRequest===request){ordersOwner=owner;ordersRequest=undefined;render();}}
 }
 async function refreshCheckoutReturn(sessionId){
  const owner=auth.account?.id;
@@ -70,31 +70,89 @@ async function adminRequest(path,data,revision=authRevision()){
   if(!adminActive(revision))throw Error('The administrator session changed.');
   return result;
 }
-async function loadAdminProducts() {
-  if(!adminActive(authRevision())||adminProductsRequest)return;
-  const request={revision:authRevision()};
-  adminProductsRequest=request;adminProductsError='';
-  try{
-    const [result,config,orderResult,emailResult,searchResult,categoryResult,trafficResult]=await Promise.all([adminRequest('/api/admin/products'),adminRequest('/api/admin/config'),adminRequest('/api/admin/orders'),adminRequest('/api/admin/email-jobs'),adminRequest('/api/admin/search'),adminRequest('/api/admin/categories'),adminRequest('/api/admin/traffic').then(data=>({data})).catch(error=>({error:error.message}))]);
-    if(adminProductsRequest!==request||!adminActive(request.revision))return;
-    adminState.products=result.products.map(row=>listingFromApi(row,{admin:true}));
-    adminState.categories=categoryResult.categories.map(row=>[row.id,row.name,row.icon??'',row.color??'sage']);
-    adminState.searches=Object.fromEntries(searchResult.searches.map(row=>[row.term,{count:row.searches,misses:row.misses}]));
-    adminState.traffic=trafficResult.data?.traffic??null;
-    adminState.trafficError=trafficResult.error??'';
-    adminState.settings.homepage=config.homepage?.content??{};
-    homepageVersion=config.homepage?.version??0;
-    adminState.settings.shipping=config.delivery?.shipping_cents??0;
-    adminState.settings.threshold=config.delivery?.free_threshold_cents??0;
-    deliveryVersion=config.delivery?.version??0;
-    adminState.coupons=config.coupons.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:row.active}));
-    couponVersions=new Map(config.coupons.map(row=>[row.code,row.version]));
-    const adminOrders=orderResult.orders.map(row=>({...mapOrder(row),archivedAt:row.archivedAt,emailJobs:emailResult.jobs.filter(job=>job.orderId===row.id)}));
-    adminState.orders=adminOrders.filter(order=>!order.archivedAt);
-    adminState.archivedOrders=adminOrders.filter(order=>order.archivedAt);
-    adminProductsLoaded=true;
-  }catch(error){if(adminProductsRequest===request){adminProductsError=error.message;adminProductsLoaded=false;}}
-  finally{if(adminProductsRequest===request){adminProductsRequest=undefined;render();}}
+const adminResources={
+  products:data=>{adminState.products=data.products.map(row=>listingFromApi(row,{admin:true}));},
+  categories:data=>{adminState.categories=data.categories.map(row=>[row.id,row.name,row.icon??'',row.color??'sage']);},
+  config:data=>{
+    const {homepage,delivery,coupons}=data;
+    adminState.settings={homepage:homepage?.content??{},shipping:delivery?.shipping_cents??0,threshold:delivery?.free_threshold_cents??0};
+    homepageVersion=homepage?.version??0;deliveryVersion=delivery?.version??0;
+    adminState.coupons=coupons.map(row=>({code:row.code,type:row.kind,amount:row.amount,min:row.minimum_cents,active:row.active}));
+    couponVersions=new Map(coupons.map(row=>[row.code,row.version]));
+  },
+  orders:data=>{
+    const orders=data.orders.map(row=>({...mapOrder(row),archivedAt:row.archivedAt}));
+    adminState.orders=orders.filter(order=>!order.archivedAt);
+    adminState.archivedOrders=orders.filter(order=>order.archivedAt);
+  },
+  'email-jobs':data=>{adminState.emailJobs=data.jobs;},
+  search:data=>{adminState.searches=Object.fromEntries(data.searches.map(row=>[row.term,{count:row.searches,misses:row.misses}]));},
+  traffic:data=>{adminState.traffic=data.traffic;}
+};
+const adminPageResources=new Map([
+  ['', ['orders','traffic']],['revenue',['orders']],['orders',['orders']],
+  ['customers',['orders']],['products',['products','categories']],
+  ['homepage',['config','products','categories']],['settings',['config']],['coupons',['config']],['search',['search']]
+]);
+function loadAdminResource(key,{refresh=false}={}){
+  const revision=authRevision();
+  if(!adminActive(revision))return;
+  const current=adminRequests.get(key);
+  if(current&&!refresh)return current.promise;
+  const entry={status:'loading',error:''};
+  adminRequests.set(key,entry);
+  const active=()=>adminRequests.get(key)===entry&&adminActive(revision);
+  entry.promise=adminRequest('/api/admin/'+key,undefined,revision).then(data=>{
+    if(!active())return;
+    adminResources[key](data);
+    entry.status='ready';
+  }).catch(error=>{
+    if(!active())return;
+    entry.status='error';entry.error=error.message;
+    if(key==='traffic')adminState.traffic=null;
+  }).finally(()=>{if(active())renderAdminResource(key);});
+  return entry.promise;
+}
+function renderAdminResource(key){
+  const [section,page='',id]=route().path.slice(1).split('/');
+  if(section!=='admin')return;
+  if(page==='orders'&&id){
+    const order=adminState.orders.find(row=>row.id===id);
+    if(key==='email-jobs'){
+      const panel=app.querySelector('[data-admin-email]');
+      if(panel&&order)panel.outerHTML=adminEmailPanel(order,adminRequests.get(key));
+      return;
+    }
+    if(key==='products'){
+      const summary=app.querySelector('[data-admin-order-summary]');
+      const snapshot=order??adminState.archivedOrders.find(row=>row.id===id);
+      if(summary&&snapshot)summary.innerHTML=adminOrderSummary(snapshot);
+      return;
+    }
+  }
+  if(adminPageResources.get(page)?.includes(key)||key==='products'&&['','orders'].includes(page))render();
+}
+function adminPageStatus(page,id){
+  const resources=adminPageResources.get(page)??[];
+  for(const key of resources)void loadAdminResource(key);
+  if(['','orders'].includes(page)&&adminRequests.get('orders')?.status==='ready'){
+    const orders=page==='orders'?[...adminState.orders,...adminState.archivedOrders]:
+      adminState.orders.filter(order=>order.livePayment&&order.paymentStatus==='paid'&&order.status!=='Cancelled');
+    const visible=id?orders.filter(order=>order.id===id):orders;
+    if(visible.some(order=>order.items.some(item=>!imageUrl(item.image))))void loadAdminResource('products');
+    if(page==='orders'&&id&&adminState.orders.some(order=>order.id===id))void loadAdminResource('email-jobs');
+  }
+  const required=resources.filter(key=>key!=='traffic');
+  const failed=required.find(key=>adminRequests.get(key)?.status==='error');
+  return {waiting:required.some(key=>adminRequests.get(key)?.status!=='ready'),failed,error:adminRequests.get(failed)?.error};
+}
+async function refreshAdminOrders(){
+  const revision=authRevision();
+  const {path}=route();
+  if(path.startsWith('/admin/orders/')&&adminRequests.has('email-jobs'))void loadAdminResource('email-jobs',{refresh:true});
+  else adminRequests.delete('email-jobs');
+  await loadAdminResource('orders',{refresh:true});
+  return adminActive(revision);
 }
 async function writeAdminProduct(sku,version,fields,stock) {
   const result=await adminRequest('/api/admin/products',{sku,version,fields,...(stock===undefined?{}:{stock})});
@@ -108,7 +166,9 @@ function homepagePayload(values) {
   const content=Object.fromEntries(fields.map(name=>[name,text(name)]));
   content.categoryIds=[...new Set(values.getAll('categoryId'))];
   content.heroProductIds=[...new Set(values.getAll('heroProductId').filter(Boolean))];
+  const destinations=new Set(['/shop','/offers','/categories',...adminState.categories.map(([id])=>'/category/'+id)]);
   if(!content.title||!content.primaryLabel||!content.categoryTitle||
+    !destinations.has(content.primaryPath)||!destinations.has(content.secondaryPath)||
     content.heroProductIds.length>3||content.heroProductIds.some(id=>findAdminProduct(id)?.status!=='Published')||
     content.categoryIds.some(id=>!adminState.categories.some(([key])=>key===id)))throw Error('Check the homepage text, categories and banner products.');
   return content;
@@ -141,12 +201,13 @@ const productEditing=initProductEditing({
   app,account:()=>auth.isAdmin&&!auth.recoveryOnly?auth.account?.id:undefined,
   render,writeProduct:writeAdminProduct,writePrices:rows=>adminRequest('/api/admin/import',{rows}),
   refreshProducts:async()=>{
-    const result=await adminRequest('/api/admin/products');
-    adminState.products=result.products.map(row=>listingFromApi(row,{admin:true}));
+    const revision=authRevision();
+    await loadAdminResource('products',{refresh:true});
+    if(!adminActive(revision)||adminRequests.get('products')?.status!=='ready')throw Error('Products could not be refreshed.');
   },
   fullPayload:productFormPayload,message
 });
-let shoppingRequest,shoppingLoading=false;
+let shoppingRequest,shoppingLoading=false,shoppingRevision=-1;
 async function loadMemberShopping(signal) {
   if(!auth.account||auth.recoveryOnly)return;
   const revision=authRevision();
@@ -179,7 +240,7 @@ function reloadMemberShopping(signal){
 async function syncShopping() {
   const revision=authRevision();
   if(!auth.account||auth.recoveryOnly)return;
-  shoppingLoading=true;
+  shoppingRevision=revision;shoppingLoading=true;
   try{await loadMemberShopping();}
   catch(error){if(authRevision()===revision){shoppingRefreshRequired=true;message(error.message);}}
   finally{if(authRevision()===revision){shoppingLoading=false;render();}}
@@ -249,14 +310,6 @@ function ensureStorefront(path,params) {
   })().catch(error=>{if(pendingStorefront===key){storefront={key,data:null,error};pendingStorefront='';render();}});
 }
 const storefrontFailure=error=>'<section class="empty" role="alert"><h2>Catalog unavailable</h2><p>'+e(error?.message||'Please retry.')+'</p><button class="btn outline" data-retry-catalog>Retry</button></section>';
-
-function refreshReceipts() {
-  clearTimeout(receiptTimer);
-  const now=Date.now();
-  const {changed,nextDue}=syncAutoReceipts(now);
-  if(Number.isFinite(nextDue)) receiptTimer=setTimeout(render,Math.min(nextDue-now,2_147_483_647));
-  return changed;
-}
 
 function openImage(button) {
   const image=button.querySelector('img');
@@ -335,13 +388,17 @@ function returnAfterSignIn(next) {
 }
 function render({scroll=false,refreshProductEditor=false}={}) {
   state.account=auth.account&&!auth.recoveryOnly?auth.account:null;
-  refreshReceipts();
   const {path,params}=route();
   const [key='',id='',object='']=path.replace(/^\//,'').split('/');
   const admin=key==='admin';
   const adminRecovery=admin&&params.get('mode')==='recover';
   const showAdminGate=admin&&(!auth.isAdmin||auth.recoveryOnly||adminRecovery);
-  if(admin&&!restoringPage&&!adminRecovery&&auth.isAdmin&&!adminProductsLoaded&&!adminProductsRequest&&!adminProductsError)loadAdminProducts();
+  const adminStatus=admin&&!showAdminGate&&!restoringPage?adminPageStatus(id,object):null;
+  if(!admin&&!restoringPage&&state.account){
+    if(shoppingRevision!==authRevision())void syncShopping();
+    const owner=state.account.id;
+    if(['account','orders'].includes(key)&&owner!==ordersOwner&&ordersRequest?.owner!==owner)void loadOrders();
+  }
   if(!productEditing.beforeRender(location.hash,auth.isAdmin&&!auth.recoveryOnly&&!showAdminGate&&!restoringPage?auth.account?.id:undefined,refreshProductEditor))return;
   const productView=key==='product'?path+'?'+(params.get('sku')??''):'';
   const publicCatalog=['','shop','search','categories','category','product','cart','checkout','delivery','offers'].includes(key);
@@ -357,9 +414,10 @@ function render({scroll=false,refreshProductEditor=false}={}) {
   else if((auth.loading&&privateBuyerRoutes.has(path))||(shoppingLoading&&['cart','checkout','saved','recently-viewed'].includes(key)))body='<section class="panel narrow"><h1>My account</h1><p role="status">Loading your shopping list…</p></section>';
   else if(shoppingRefreshRequired&&key==='checkout')body='<section class="panel narrow"><h1>Your basket</h1><p role="status">Refresh your basket to check the latest quantities.</p><button class="btn outline" data-retry-basket>Refresh basket</button></section>';
   else if(showAdminGate) body=adminGate(params);
-  else if(admin) body=
-    !adminProductsLoaded?'<main class="wrap" id="main"><section class="panel narrow"><h1>Products</h1><p role="status">'+e(adminProductsError||'Loading shared product data…')+'</p>'+(adminProductsError?'<button class="btn outline" data-retry-admin>Retry</button>':'')+'</section></main>':
-      adminPage(id,object,params,id==='settings'?'<div class="narrow account-settings">'+passwordPanel()+'</div>':'');
+  else if(admin) body=adminStatus?.waiting?adminLoadStatus(id,adminStatus):
+    adminPage(id,object,params,id==='settings'?'<div class="narrow account-settings">'+passwordPanel()+'</div>':'',{
+      email:adminRequests.get('email-jobs'),traffic:adminRequests.get('traffic')
+    });
   else {
     switch(key) {
       case '': body=home(remote.data.products);break;
@@ -485,15 +543,13 @@ document.addEventListener('submit', async event=>{
       const result=await adminRequest('/api/admin/orders/bulk-'+(shipping?'ship':'deliver'),{orders});
       if(owner!==auth.account?.id||!auth.isAdmin)return;
       if(modal.contains(form))modal.close();
-      adminProductsLoaded=false;
-      await loadAdminProducts();
+      if(!await refreshAdminOrders())return;
       const count=shipping?result.shipped:result.delivered;
       if(owner===auth.account?.id&&auth.isAdmin)message(count+(count===1?' order':' orders')+(shipping?' shipped.':' marked as delivered.'));
     }catch(problem){
       if(owner!==auth.account?.id||!auth.isAdmin)return;
       if(problem.code==='VERSION_CONFLICT'){
-        adminProductsLoaded=false;
-        await loadAdminProducts();
+        if(!await refreshAdminOrders())return;
       }
       if(owner!==auth.account?.id||!auth.isAdmin||!modal.contains(form))return;
       if(problem.code==='VERSION_CONFLICT')modal.close();
@@ -558,7 +614,7 @@ document.addEventListener('submit', async event=>{
       const order=adminState.orders.find(row=>row.id===form.dataset.order),shipItem=event.submitter?.name==='ship-item';
       if(!order?.backendId){error='Order not found.';break;}
       try{await adminRequest('/api/admin/orders',{orderId:order.backendId,version:order.version,status:shipItem?'Shipped':String(data.get('status')),tracking:String(data.get('tracking')??'').trim()});
-        adminProductsLoaded=false;await loadAdminProducts();message(shipItem?'Item shipped.':'Fulfilment saved.');}
+        if(await refreshAdminOrders())message(shipItem?'Item shipped.':'Fulfilment saved.');}
       catch(problem){error=problem.message;}break;
     }
     case 'coupon-editor':
@@ -566,7 +622,10 @@ document.addEventListener('submit', async event=>{
         const amount=kind==='fixed'?cents(data.get('amount')):kind==='percent'?number:0,minimum=cents(data.get('min'));
         if(!/^[A-Z0-9_-]{1,40}$/.test(code)||!['percent','fixed','shipping'].includes(kind)||!Number.isSafeInteger(amount)||amount<0||!Number.isSafeInteger(minimum)||minimum<0)throw Error('Check the coupon code and amount.');
         const result=await adminRequest('/api/admin/config',{action:'coupon',version:form.dataset.code?couponVersions.get(code):0,code,kind,amount,minimum,active:data.has('active')});
-        couponVersions.set(code,result.coupon.version);adminProductsLoaded=false;modal.close();await loadAdminProducts();message('Coupon saved.');}
+        couponVersions.set(code,result.coupon.version);modal.close();
+        storefront={key:'',data:null,error:null};
+        const revision=authRevision();await loadAdminResource('config',{refresh:true});
+        if(adminActive(revision))message('Coupon saved.');}
       catch(problem){error=problem.message;}break;
     case 'homepage-form':
       try{const result=await adminRequest('/api/admin/config',{action:'homepage',version:homepageVersion,content:homepagePayload(data)});
@@ -578,8 +637,6 @@ document.addEventListener('submit', async event=>{
         const result=await adminRequest('/api/admin/config',{action:'delivery',version:deliveryVersion,shipping,threshold});
         deliveryVersion=result.delivery.version;adminState.settings.shipping=shipping;adminState.settings.threshold=threshold;storefront={key:'',data:null,error:null};render();message('Delivery settings saved.');}
       catch(problem){error=problem.message;}break;
-    case 'bulk-form':
-      message(bulkUpdate(data));render();break;
   }
   if(error) message(error);
 });
@@ -597,7 +654,12 @@ document.addEventListener('click', async event=>{
     catch(error){button.disabled=false;message(error.message);}
     return;
   }
-  if('retryAdmin'in data){adminProductsError='';loadAdminProducts();return;}
+  if('retryAdmin'in data){
+    if(!button.disabled&&Object.hasOwn(adminResources,data.retryAdmin)){
+      button.disabled=true;void loadAdminResource(data.retryAdmin,{refresh:true});
+    }
+    return;
+  }
   if('retryCatalog'in data){storefront={key:'',data:null,error:null};pendingStorefront='';render();return;}
   if('defaultAddress'in data){if(button.disabled)return;button.disabled=true;try{await authRequest('/api/addresses/'+data.defaultAddress,{action:'default'});await loadAddresses();message('Default delivery address saved.');}catch(error){button.disabled=false;message(error.message);}return;}
   if('deleteAddress'in data){try{await authRequest('/api/addresses/'+data.deleteAddress,{action:'delete'});await loadAddresses();}catch(error){message(error.message);}return;}
@@ -668,7 +730,9 @@ document.addEventListener('click', async event=>{
   } else if('remove' in data) {try{await setShoppingCart(data.remove,0);render();}catch(error){message(error.message);}}
   else if('resendEmail' in data) {
     if(button.disabled)return;button.disabled=true;
-    try{await adminRequest('/api/admin/email-jobs',{action:'resend',jobId:data.resendEmail});adminProductsLoaded=false;await loadAdminProducts();message('Email queued for delivery.');}
+    try{await adminRequest('/api/admin/email-jobs',{action:'resend',jobId:data.resendEmail});
+      const revision=authRevision();await loadAdminResource('email-jobs',{refresh:true});
+      if(adminActive(revision))message('Email queued for delivery.');}
     catch(error){button.disabled=false;message(error.message);}return;
   }
   else if('receiveOrder' in data) {
@@ -687,7 +751,7 @@ document.addEventListener('click', async event=>{
     const restock=Boolean(document.getElementById('refund-restock')?.checked);
     if(!window.confirm(data.orderAction==='refund'?'Refund this '+(order.livePayment?'':'simulated ')+'payment and close the order'+(restock?' with stock returned?':' without returning stock?'):'Cancel this unpaid order?'))return;
     button.disabled=true;
-    try{await adminRequest('/api/admin/order-actions',{orderId:order.backendId,version:order.version,action:data.orderAction,restock});adminProductsLoaded=false;await loadAdminProducts();message('Order updated.');}
+    try{await adminRequest('/api/admin/order-actions',{orderId:order.backendId,version:order.version,action:data.orderAction,restock});adminRequests.delete('products');if(await refreshAdminOrders())message('Order updated.');}
     catch(error){message(error.message);button.disabled=false;}
   } else if('deleteCoupon' in data) {
     const code=data.deleteCoupon,version=couponVersions.get(code);
@@ -719,7 +783,7 @@ document.addEventListener('click', async event=>{
       button.disabled=true;
       const result=await adminRequest('/api/admin/import',{rows});
       if(!active())return;
-      modal.close();adminProductsLoaded=false;await loadAdminProducts();
+      modal.close();await loadAdminResource('products',{refresh:true});
       if(active())message(result.count+' products imported.');
     } catch(error) {if(active()){button.disabled=false;message(error.message);}}
     finally{if(active())csvToImport=undefined;}
@@ -748,9 +812,6 @@ document.addEventListener('change',async event=>{
   if(input.form?.id==='catalog-filters'&&input.tagName==='SELECT') input.form.requestSubmit();
   if(input.form?.id==='admin-filter'&&['size','group','sort'].includes(input.name))input.form.requestSubmit();
   if(input.form?.id==='sales-year-form'&&input.name==='year')input.form.requestSubmit();
-  if(input.id==='select-all') {
-    for(const checkbox of document.querySelectorAll('#bulk-form input[name=id]')) checkbox.checked=input.checked;
-  }
   if(input.id==='import-csv'&&input.files?.[0]) {
     const file=input.files[0];
     input.value='';
@@ -767,9 +828,12 @@ document.addEventListener('change',async event=>{
 async function refreshVisiblePage(){
   storefront={key:'',data:null,error:null};
   await refreshSession();
-  if(!productEditing.isEditing())adminProductsLoaded=false;
+  if(!productEditing.isEditing())adminRequests.clear();
   restoringPage=false;
-  if(auth.account&&!auth.recoveryOnly)loadMemberShopping().catch(()=>{});
+  if(auth.account&&!auth.recoveryOnly&&!route().path.startsWith('/admin')){
+    loadMemberShopping().catch(()=>{});
+    ordersOwner='';
+  }
   render();
 }
 document.addEventListener('visibilitychange',()=>{
@@ -783,7 +847,6 @@ window.addEventListener('hashchange',()=>{if(redirectLegacyCatalog())return;if(i
 let lastAuthRevision=authRevision();
 setAuthListener(()=>{
  const revision=authRevision();
- const owner=auth.recoveryOnly?undefined:auth.account?.id;
  if(revision!==lastAuthRevision){
   lastAuthRevision=revision;
   returnSession='';checkoutReturn=undefined;checkoutAccess=undefined;
@@ -800,11 +863,9 @@ setAuthListener(()=>{
   if(image){image.removeAttribute('src');image.dataset.imageFallbacks='[]';image.hidden=true;}
   clearTimeout(toastTimer);toast.textContent='';toast.hidden=true;
   csvToImport=undefined;
-  adminProductsLoaded=false;adminProductsError='';adminProductsRequest=undefined;
+  adminRequests.clear();
   homepageVersion=0;deliveryVersion=0;couponVersions.clear();
-  if(owner)void syncShopping();
  }
- if(owner&&owner!==ordersOwner&&ordersRequest?.owner!==owner)loadOrders();
  render();
 });
 if(!redirectLegacyCatalog()){

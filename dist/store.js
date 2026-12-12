@@ -27,12 +27,12 @@ export const homepageDefaults = {
 export const homepageSettings = () => ({...homepageDefaults,...state.settings.homepage});
 
 export const state = {
-  products:[],shoppingProducts:[],orders:[],cart:{},saved:[],recentlyViewed:[],account:null,nextOrder:1044,coupon:'',
+  products:[],shoppingProducts:[],orders:[],cart:{},saved:[],recentlyViewed:[],account:null,coupon:'',
   settings:{shipping:390,threshold:5000},coupons:[]
 };
 
 function initialAdminState() {
-  return {products:[],categories:[],searches:{},orders:[],archivedOrders:[],traffic:null,trafficError:'',
+  return {products:[],categories:[],searches:{},orders:[],archivedOrders:[],emailJobs:[],traffic:null,
     settings:{shipping:0,threshold:0,homepage:{}},coupons:[]};
 }
 export const adminState=initialAdminState();
@@ -56,17 +56,6 @@ export function getVariant(sku,products=[...state.shoppingProducts,...state.prod
   }
   return null;
 }
-function cartProblem(row,qty) {
-  if(!row||row.product.status!=='Published') return 'This item is unavailable.';
-  if(!Number.isSafeInteger(qty)||qty<row.variant.min) return 'Minimum quantity is '+row.variant.min+'.';
-  if(qty>row.variant.stock) return 'Only '+row.variant.stock+' available.';
-}
-export function setCart(sku, qty) {
-  if (!qty) { delete state.cart[sku]; return; }
-  const error=cartProblem(getVariant(sku),qty);
-  if(error) return error;
-  state.cart[sku]=qty;
-}
 export function cartLines() {
   return Object.entries(state.cart).map(([sku,qty])=>({sku,qty,...getVariant(sku)}));
 }
@@ -83,59 +72,6 @@ export function totals(lines=cartLines(), code=state.coupon) {
   }
   return {subtotal,shipping,discount,total:subtotal+shipping-discount,valid};
 }
-export function makeOrder(fields) {
-  if (!state.account) return {error:'Sign in to complete checkout.'};
-  const lines=cartLines();
-  if (!lines.length) return {error:'Your basket is empty.'};
-  const invalid=lines.some(({product,variant,qty})=>
-    product?.status!=='Published'||!variant||qty>variant.stock||qty<variant.min);
-  if (invalid) return {error:'An item has changed. Review your basket before placing the order.'};
-  const amounts=totals(lines);
-  for (const {variant,qty} of lines) variant.stock-=qty;
-  const order={
-    id:'CVM-'+state.nextOrder++,date:orderDate(),email:state.account.email,
-    name:fields.name,address:fields.address,postal:fields.postal,status:'Processing',tracking:'',
-    items:lines.map(({product,variant,qty})=>({
-      productId:product.id,sku:variant.sku,name:product.name,option:variant.name,price:variant.price,qty
-    })),
-    totals:amounts
-  };
-  state.orders.unshift(order); state.cart={}; state.coupon='';
-  return {order};
-}
-const AUTO_RECEIPT_DELAY=3*24*60*60*1000;
-
-export function updateOrder(order,status,tracking,now=Date.now()) {
-  if (!statusList.includes(status) || (order.status==='Cancelled'&&status!==order.status)) return 'Cancelled orders are closed.';
-  if (status==='Shipped'&&!tracking) return 'Enter a tracking number before marking as shipped.';
-  if (status==='Cancelled'&&order.status!=='Cancelled') {
-    for (const item of order.items) {
-      const row=getVariant(item.sku);
-      if (row) row.variant.stock+=item.qty;
-    }
-  }
-  if(status==='Shipped'&&order.status!=='Shipped') order.shippedAt=now;
-  if(status==='Delivered'&&order.status!=='Delivered') order.receivedAt=now;
-  if(status!=='Delivered') delete order.receivedAt;
-  order.status=status; order.tracking=tracking;
-}
-export function syncAutoReceipts(now=Date.now()) {
-  let changed=false, nextDue=Infinity;
-  for(const order of state.orders) {
-    if(order.backendId||order.status!=='Shipped') continue;
-    if(!Number.isFinite(order.shippedAt)) {
-      order.shippedAt=now;
-      changed=true;
-    }
-    const due=order.shippedAt+AUTO_RECEIPT_DELAY;
-    if(now>=due) {
-      order.status='Delivered';
-      order.receivedAt=due;
-      changed=true;
-    } else nextDue=Math.min(nextDue,due);
-  }
-  return {changed,nextDue};
-}
 export function rememberProduct(product,sku) {
   if(product?.status!=='Published') return;
   const selected=product.variants.find(variant=>variant.sku===sku);
@@ -146,23 +82,10 @@ export function rememberProduct(product,sku) {
 export function buyerOrders() {
   return state.account?state.orders.filter(order=>order.email===state.account.email):[];
 }
-export function confirmBuyerReceipt(id) {
-  const order=buyerOrders().find(o=>o.id===id);
-  if(order?.status!=='Shipped') return 'This order is unavailable for receipt confirmation.';
-  return updateOrder(order,'Delivered',order.tracking);
-}
 export function matching(query) {
   const terms=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return state.products.filter(p=>{
     const text=[p.name,p.brand,categoryName(p.category),p.keywords,p.sku,...p.variants.flatMap(v=>[v.sku,v.name])].join(' ').toLowerCase();
     return p.status==='Published'&&terms.every(term=>text.includes(term));
   });
-}
-export function logSearch(query,count) {
-  if (!query) return;
-  const term=query.trim().toLowerCase();
-  if (!term) return;
-  if (!Object.hasOwn(adminState.searches,term)) Object.defineProperty(adminState.searches,term,{value:{count:0,misses:0},enumerable:true});
-  const row=adminState.searches[term];
-  row.count++; if (!count) row.misses++;
 }

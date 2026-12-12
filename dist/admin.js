@@ -1,5 +1,5 @@
 import {listPage,groupOrders} from './admin-lists.js';
-import {state,adminState,cash,escape as e,updateOrder,imageUrl,findAdminProduct,orderDate,adminHomepageSettings} from './store.js';
+import {adminState,cash,escape as e,imageUrl,findAdminProduct,orderDate,adminHomepageSettings} from './store.js';
 import {go,link,href,badge,selected,checked,photo,empty,orderDisplay,productLabel,orderItemsPreview} from './shop.js';
 import {overviewAnalytics,revenueMetric,revenueAnalytics} from './analytics.js';
 
@@ -95,7 +95,7 @@ function simulatedSalesCalendar(params){
  return '<div class="section-title admin-section"><h2>Simulated sales</h2><form id="sales-year-form"><label>Year <select name="year">'+years.map(value=>'<option value="'+value+'"'+selected(value,year)+'>'+value+'</option>').join('')+'</select></label></form></div>'+
   '<p class="subtle">Select a day to view orders for that date.</p>'+months;
 }
-function overview(params) {
+function overview(params,trafficStatus) {
   const range=periods.some(([key])=>key===params.get('range'))?params.get('range'):'1m';
   const metric=params.get('metric')??'sales';
   const filters={range,metric};
@@ -109,7 +109,7 @@ function overview(params) {
     ).join('')+'</nav><p class="subtle">'+(from===to?to:from+' to '+to)+'</p></div>'+
     overviewAnalytics({from,to},filters,valid,metric,traffic)+
     '<div class="section-title admin-section"><h2>Website traffic</h2><span class="subtle">Singapore time</span></div>'+
-    (adminState.traffic===null?'<div class="panel"><p role="status">Traffic counts are temporarily unavailable. '+e(adminState.trafficError??'')+'</p></div>':
+    (adminState.traffic===null?'<div class="panel">'+resourceStatus('traffic',trafficStatus,'traffic counts')+'</div>':
       table(['Date','Visitor sessions','Add-to-cart sessions'],traffic.slice().sort((a,b)=>b.day.localeCompare(a.day)).map(row=>'<tr><td>'+e(row.day)+'</td><td>'+Number(row.visit_sessions)+'</td><td>'+Number(row.cart_sessions)+'</td></tr>').join('')||'<tr><td colspan="3">Tracking has started; no visits recorded in this period yet.</td></tr>'))+salesTables(valid)+
     '<div class="section-title admin-section"><h2>Quick actions</h2></div><div class="quick-grid">'+go('/admin/products','Manage products and images ↗','panel')+link(href('/admin/products',{low:'1'}),'Review low stock ↗','panel')+go('/admin/search','Inspect search terms ↗','panel')+'</div>';
 }
@@ -254,31 +254,6 @@ export function productPriceEditor(rows) {
     '<button type="button" class="btn outline small" data-edit-prices hidden>Back to prices</button>'+
     '<button type="button" class="btn outline small" data-cancel-product>Cancel</button></div>'+productEditStatus()+'</form>';
 }
-export function updateInlineProduct(kind,sku,value) {
-  const row=adminState.products.find(p=>p.variants.some(v=>v.sku===sku));
-  if(!row) return 'Product no longer exists.';
-  const variant=row.variants.find(v=>v.sku===sku);
-  const text=String(value).trim();
-  if(kind==='name') {
-    if(!text||text.length>60) return 'Enter a variant name of up to 60 characters.';
-    const suffix=' · '+variant.name;
-    if(row.name.endsWith(suffix)) row.name=row.name.slice(0,-suffix.length)+' · '+text;
-    variant.name=text;
-  } else if(kind==='price') {
-    if(!/^\d+(?:\.\d{1,2})?$/.test(text)||Number(text)>99999) return 'Enter a valid price with up to two decimal places.';
-    variant.price=moneyToCents(text);
-  } else if(kind==='min') {
-    const min=Number(text);
-    if(!/^\d+$/.test(text)||min<1||min>100000) return 'Enter a valid minimum quantity.';
-    variant.min=min;
-  } else return 'Unknown field.';
-}
-export function updateInlineStatus(id,status) {
-  const p=findAdminProduct(id);
-  if(!p) return 'Product no longer exists.';
-  if(!['Published','Draft','Archived'].includes(status)) return 'Choose a valid status.';
-  p.status=status;
-}
 export function productEditor(id,params=new URLSearchParams()) {
   const existing=findAdminProduct(id);
   if(id!=='new'&&!existing) return empty('Product not found','Return to the product list.',go('/admin/products','View products','btn primary'));
@@ -305,7 +280,14 @@ function ordersTable(rows,filters,eligible) {
     (eligible?'<td>'+(o.backendId&&eligible(o)?'<input type="checkbox" data-select-order value="'+e(o.backendId)+'" aria-label="Select '+e(o.id)+'">':'')+'</td>':'')+
     '<td><b>'+e(o.id)+'</b></td><td>'+e(o.name)+'</td><td>'+orderItemsPreview(o.items,findAdminProduct)+'</td><td>'+e(o.date)+'</td><td>'+badge(o.paymentStatus==='refunded'?'Refunded':o.status)+'</td><td>'+cash(o.totals.total)+'</td><td>'+link(href('/admin/orders/'+o.id,filters),'Open ↗','text-link')+'</td></tr>').join(''));
 }
-function orderEditor(id,params) {
+export const adminOrderSummary=order=>orderDisplay(order,{lookup:findAdminProduct});
+export function adminEmailPanel(o,emailStatus) {
+  const emailJobs=adminState.emailJobs.filter(job=>job.orderId===o.backendId);
+  return '<section class="panel" data-admin-email><h2>Transactional email</h2>'+(o.livePayment?'':'<p class="subtle">Only approved recipients can receive simulated order emails.</p>')+''+
+    (emailStatus?.status!=='ready'?resourceStatus('email-jobs',emailStatus,'transactional email'):emailJobs.length?'<div class="table-wrap"><table><thead><tr><th>Type</th><th>Status</th><th>Recipient</th><th>Attempts</th><th></th></tr></thead><tbody>'+emailJobs.map(job=>
+      '<tr><td>'+e((job.kind==='test_refund'?'refund':job.kind.replaceAll('_',' ')))+'</td><td>'+badge(job.status)+'</td><td>'+e(job.recipient)+'</td><td>'+e(job.attempts)+'</td><td>'+(['failed','bounced'].includes(job.status)?'<button type="button" class="btn small outline" data-resend-email="'+e(job.id)+'">Resend</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p>No email task has been queued for this order.</p>')+'</section>';
+}
+function orderEditor(id,params,emailStatus) {
   const archived=adminState.archivedOrders.find(o=>o.id===id);
   const {origin,...filters}=Object.fromEntries(params);
   if(archived){
@@ -313,22 +295,18 @@ function orderEditor(id,params) {
     const payment=archived.livePayment?'Stripe live-mode checkout':'Simulated checkout';
     const title='Archived test order · '+payment+' · '+archived.date;
     return link(href('/admin/orders',{...filters,view:'archive'}),'← Archived test orders','text-link')+
-      heading(e(archived.id),title)+orderDisplay(archived,{lookup:findAdminProduct})+
+      heading(e(archived.id),title)+'<div data-admin-order-summary>'+adminOrderSummary(archived)+'</div>'+
       '<p>Order status '+badge(status)+'</p>';
   }
   const o=adminState.orders.find(o=>o.id===id);
   const back=href(origin==='revenue'?'/admin/revenue':origin==='orders'?'/admin/orders':'/admin',filters);
   if(!o) return empty('Order not found','Return to the order list.',link(back,'View orders','btn primary'));
-  const emailJobs=o.emailJobs??[];
-  const emailPanel='<section class="panel"><h2>Transactional email</h2>'+(o.livePayment?'':'<p class="subtle">Only approved recipients can receive simulated order emails.</p>')+''+
-    (emailJobs.length?'<div class="table-wrap"><table><thead><tr><th>Type</th><th>Status</th><th>Recipient</th><th>Attempts</th><th></th></tr></thead><tbody>'+emailJobs.map(job=>
-      '<tr><td>'+e((job.kind==='test_refund'?'refund':job.kind.replaceAll('_',' ')))+'</td><td>'+badge(job.status)+'</td><td>'+e(job.recipient)+'</td><td>'+e(job.attempts)+'</td><td>'+(['failed','bounced'].includes(job.status)?'<button type="button" class="btn small outline" data-resend-email="'+e(job.id)+'">Resend</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p>No email task has been queued for this order.</p>')+'</section>';
-  return link(back,origin==='revenue'?'← Revenue order history':origin==='orders'?'← Orders':'← Overview orders','text-link')+heading(e(o.id),(o.livePayment?'':'Simulated payment · ')+e(o.date))+'<div class="two-col">'+orderDisplay(o,{lookup:findAdminProduct})+
+  return link(back,origin==='revenue'?'← Revenue order history':origin==='orders'?'← Orders':'← Overview orders','text-link')+heading(e(o.id),(o.livePayment?'':'Simulated payment · ')+e(o.date))+'<div class="two-col"><div data-admin-order-summary>'+adminOrderSummary(o)+'</div>'+
     '<div class="form-stack"><section class="panel"><h2>Delivery address</h2>'+(o.postal?'<p class="address-text">'+e(o.deliveryName||o.name)+'<br>'+e(o.address)+'<br>Singapore '+e(o.postal)+'</p>':'<p>Delivery details unavailable.</p>')+'<p>'+e(o.email)+'</p></section>'+
     '<form class="panel form-stack" id="order-editor" data-order="'+e(id)+'"><h2>Fulfilment</h2><label>Status<select name="status" '+(o.paymentStatus!=='paid'||o.status==='Cancelled'?'disabled':'')+'>'+opts(o.status==='Processing'?['Processing','Shipped']:o.status==='Shipped'?['Shipped','Delivered']:[o.status],o.status)+'</select></label>'+
     field('Courier tracking number','tracking',o.tracking,'maxlength="50" '+(o.status==='Cancelled'?'readonly':''))+
     '<div class="button-row">'+(o.status==='Processing'&&o.paymentStatus==='paid'?'<button type="submit" class="btn primary" name="ship-item">Ship Item</button>':'')+
-    '<button type="submit" class="btn '+(o.status==='Processing'?'outline':'primary')+'" '+(o.paymentStatus!=='paid'||o.status==='Cancelled'?'disabled':'')+'>Save fulfilment</button></div></form>'+(['pending','paid'].includes(o.paymentStatus)?'<section class="panel form-stack"><h2>Order operations</h2><p>'+(o.livePayment?'A completed refund returns the payment and closes the order.':'This order involved no payment. A completed refund closes the order.')+'</p><label class="check-label"><input type="checkbox" id="refund-restock"'+checked(o.status==='Processing')+'> Return items to stock (confirm items are available)</label><button type="button" class="btn outline" data-order-action="'+e(o.paymentStatus==='pending'?'cancel':'refund')+'" data-order-id="'+e(o.id)+'">'+(o.paymentStatus==='pending'?'Cancel unpaid order':'Refund payment')+'</button></section>':'')+emailPanel+'</div></div>';
+    '<button type="submit" class="btn '+(o.status==='Processing'?'outline':'primary')+'" '+(o.paymentStatus!=='paid'||o.status==='Cancelled'?'disabled':'')+'>Save fulfilment</button></div></form>'+(['pending','paid'].includes(o.paymentStatus)?'<section class="panel form-stack"><h2>Order operations</h2><p>'+(o.livePayment?'A completed refund returns the payment and closes the order.':'This order involved no payment. A completed refund closes the order.')+'</p><label class="check-label"><input type="checkbox" id="refund-restock"'+checked(o.status==='Processing')+'> Return items to stock (confirm items are available)</label><button type="button" class="btn outline" data-order-action="'+e(o.paymentStatus==='pending'?'cancel':'refund')+'" data-order-id="'+e(o.id)+'">'+(o.paymentStatus==='pending'?'Cancel unpaid order':'Refund payment')+'</button></section>':'')+adminEmailPanel(o,emailStatus)+'</div></div>';
 }
 function couponPage() {
   return heading('Coupons','Create and manage codes for the storefront.','<button class="btn primary" data-edit-coupon="">Add coupon</button>')+
@@ -357,7 +335,7 @@ function salesTables(orders) {
     day.total+=order.totals.total; day.orders++;
     revenue.set(order.date,day);
     for(const item of order.items) {
-      const product=products.get(item.productId)??{id:item.productId,name:item.name,units:0,total:0};
+      const product=products.get(item.productId)??{id:item.productId,name:item.name,image:item.image,units:0,total:0};
       product.units+=item.qty; product.total+=item.price*item.qty;
       products.set(item.productId,product);
     }
@@ -386,37 +364,27 @@ function homepagePage() {
     '<h3>Banner products</h3><p class="subtle">Choose up to three published products. Leave all three on Automatic to use homepage favourites.</p>'+[0,1,2].map(i=>'<label>Product '+(i+1)+'<select name="heroProductId"><option value="">Automatic</option>'+products.map(p=>'<option value="'+e(p.id)+'"'+selected(p.id,c.heroProductIds[i])+'>'+e(p.sku+' · '+p.name)+'</option>').join('')+'</select></label>').join('')+'</section>'+
     '<section class="panel form-stack"><h2>Homepage categories</h2>'+field('Section heading','categoryTitle',c.categoryTitle,'required maxlength="100"')+'<p class="subtle">Only checked categories appear below the banner. Uncheck all to hide this section.</p><div class="field-grid homepage-category-options">'+adminState.categories.map(([id,name])=>'<label class="check-label"><input type="checkbox" name="categoryId" value="'+e(id)+'"'+checked(c.categoryIds.includes(id))+'>'+e(name)+'</label>').join('')+'</div></section><div class="button-row"><button class="btn primary">Save homepage</button>'+go('/','View homepage','btn outline')+'</div></form>';
 }
-export function saveHomepage(values) {
-  const text=(name)=>String(values.get(name)??'').trim();
-  const limits={eyebrow:100,title:180,description:500,primaryLabel:50,secondaryLabel:50,categoryTitle:100};
-  const next=Object.fromEntries(Object.entries(limits).map(([key])=>[key,text(key)]));
-  if(!next.title||!next.primaryLabel||!next.categoryTitle) return 'Enter the main heading, main button text and category heading.';
-  if(Object.entries(limits).some(([key,max])=>next[key].length>max)) return 'One of the text fields is too long.';
-  const destinations=new Set(['/shop','/offers','/categories',...adminState.categories.map(([id])=>'/category/'+id)]);
-  for(const key of ['primaryPath','secondaryPath']) {
-    next[key]=text(key);
-    if(!destinations.has(next[key])) return 'Choose a valid button destination.';
-  }
-  const ids=values.getAll('categoryId');
-  if(ids.some(id=>!adminState.categories.some(([known])=>id===known))) return 'Choose a valid category.';
-  next.categoryIds=[...new Set(ids)];
-  next.heroProductIds=[...new Set(values.getAll('heroProductId').filter(Boolean))];
-  if(next.heroProductIds.length>3||next.heroProductIds.some(id=>findAdminProduct(id)?.status!=='Published')) return 'Choose up to three published banner products.';
-  adminState.settings.homepage=next;
-}
 function settingsPage(accountSettings) {
   return heading('Settings','Delivery rules apply immediately to the storefront.')+
     '<form class="panel form-stack narrow" id="settings-form"><h2>Singapore delivery</h2>'+amountInput('Standard delivery charge (SGD)','shipping',adminState.settings.shipping)+
     amountInput('Free delivery threshold (SGD)','threshold',adminState.settings.threshold)+'<button class="btn primary">Save settings</button></form>'+
     accountSettings;
 }
-export function adminPage(page,id,params,accountSettings='') {
+function resourceStatus(key,entry,label) {
+  if(entry?.status==='error')return '<p role="alert">'+e(entry.error)+'</p><button class="btn outline" data-retry-admin="'+e(key)+'">Retry '+e(label)+'</button>';
+  return '<p role="status">Loading '+e(label)+'…</p>';
+}
+export function adminLoadStatus(page,{failed,error}){
+  const title=nav.find(([key])=>key===page)?.[1]??'Administration';
+  return adminFrame(page,heading(title)+'<section class="panel">'+resourceStatus(failed,failed?{status:'error',error}:null,title.toLowerCase())+'</section>');
+}
+export function adminPage(page,id,params,accountSettings='',resources={}) {
   let body;
   switch(page) {
-    case '': body=overview(params); break;
+    case '': body=overview(params,resources.traffic); break;
     case 'revenue': body=revenuePage(params);break;
     case 'products': body=id?productEditor(id,params):productList(params);break;
-    case 'orders': return adminFrame(params.get('origin')==='revenue'?'revenue':'orders',id?orderEditor(id,params):ordersPage(params));
+    case 'orders': return adminFrame(params.get('origin')==='revenue'?'revenue':'orders',id?orderEditor(id,params,resources.email):ordersPage(params));
     case 'customers': body=customersPage();break;
     case 'coupons': body=couponPage();break;
     case 'search': body=searchPage();break;
@@ -437,65 +405,6 @@ export function couponEditor(code) {
     '<label>Discount type<select name="type"><option value="percent"'+selected(c.type,'percent')+'>Percentage</option><option value="fixed"'+selected(c.type,'fixed')+'>Fixed SGD amount</option><option value="shipping"'+selected(c.type,'shipping')+'>Free delivery</option></select></label>'+
     field('Discount value (% or SGD; use 0 for free delivery)','amount',c.type==='fixed'?c.amount/100:c.amount,'type="number" min="0" max="99999" step="0.01" required')+
     amountInput('Minimum subtotal (SGD)','min',c.min)+'<label class="check-label"><input type="checkbox" name="active"'+checked(c.active)+'> Active</label><button class="btn primary">Save coupon</button></form>';
-}
-export function storeCoupon(form,values) {
-  const type=values.get('type'), code=values.get('code').toUpperCase(), number=Number(values.get('amount'));
-  const current=adminState.coupons.find(c=>c.code===code);
-  if(current&&!form.dataset.code) return 'A coupon with this code already exists.';
-  if(type==='percent'&&(number<=0||number>100||!Number.isInteger(number))) return 'Enter a whole percentage from 1 to 100.';
-  if(type==='fixed'&&number<=0) return 'Enter a discount greater than zero.';
-  const value={code,type,amount:type==='fixed'?moneyToCents(number):type==='percent'?number:0,min:moneyToCents(values.get('min')),active:values.has('active')};
-  if(current) Object.assign(current,value); else adminState.coupons.push(value);
-}
-export function storeProduct(form,values) {
-  const p=findAdminProduct(form.dataset.id), sku=values.get('sku').trim().toUpperCase();
-  const image=values.get('image').trim();
-  if(image&&!imageUrl(image)) return 'Enter a valid HTTPS image URL.';
-  if(!sku||!values.get('name').trim()||!values.get('brand').trim()) return 'Product name, brand and parent SKU are required.';
-  const variantImages=values.getAll('variantImage');
-  if(variantImages.some(url=>url.trim()&&!imageUrl(url))) return 'Enter a valid HTTPS URL for each variant image.';
-  const variants=values.getAll('variantName').map((name,i)=>({
-    name:name.trim(),sku:values.getAll('variantSku')[i].trim().toUpperCase(),
-    price:moneyToCents(values.getAll('variantPrice')[i]),stock:Number(values.getAll('variantStock')[i]),
-    min:Number(values.getAll('variantMin')[i]),image:variantImages[i]?.trim()??''
-  }));
-  if(!variants.length) return 'Add at least one variant.';
-  if(variants.some(v=>!v.name)) return 'Every variant needs a name.';
-  if(variants.some(v=>!/^[A-Z0-9_-]{1,32}$/.test(v.sku)||!Number.isSafeInteger(v.price)||v.price<0||!Number.isInteger(v.stock)||v.stock<0||!Number.isInteger(v.min)||v.min<1)) return 'Enter a valid SKU, price, stock and minimum quantity for every variant.';
-  if(new Set(variants.map(v=>v.sku)).size!==variants.length || adminState.products.some(x=>x!==p&&x.variants.some(v=>variants.some(row=>row.sku===v.sku)))) return 'Every variant needs a unique SKU.';
-  if(p?.variants.some(old=>!variants.some(v=>v.sku===old.sku)&&[...adminState.orders,...adminState.archivedOrders].some(o=>o.items.some(item=>item.sku===old.sku)))) return 'A variant used in an order cannot be deleted or have its SKU changed.';
-  const baseName=values.get('name').trim(), oldOption=p?.variants[0]?.name;
-  const name=p&&oldOption&&baseName.endsWith(' · '+oldOption)?baseName.slice(0,-(' · '+oldOption).length):baseName;
-  const description=values.get('description').trim();
-  const baseDescription=p&&oldOption&&description.endsWith(' · '+oldOption)?description.slice(0,-(' · '+oldOption).length):description;
-  const next=variants.map((variant,index)=>{
-    // A listing-level image change also replaces an unchanged variant image.
-    const previousVariant=p?.variants.find(old=>old.sku===variant.sku);
-    if(p&&image!==p.image&&variant.image===(previousVariant?.image??'')) variant.image=image;
-    const variantImage=variant.image||image;
-    return {id:variant.sku,sku:variant.sku,name:name+' · '+variant.name,brand:values.get('brand').trim(),category:values.get('category'),status:values.get('status'),
-      featured:values.has('featured')&&index===0,description:baseDescription?[baseDescription,variant.name].join(' · '):variant.name,
-      keywords:[values.get('keywords').trim(),variant.name].filter(Boolean).join(' '),image:variantImage,
-      original:variant.image||image||p?.original||'',r2:variant.image||image||p?.r2||'',variants:[variant]};
-  });
-  const index=p?adminState.products.indexOf(p):adminState.products.length;
-  adminState.products.splice(index,p?1:0,...next);
-  if(p) {
-    const validSkus=new Set(next.map(x=>x.sku));
-    for(const old of p.variants) if(!validSkus.has(old.sku)) delete state.cart[old.sku];
-    state.saved=state.saved.map(id=>id===p.id?next[0].id:id);
-    state.recentlyViewed=(state.recentlyViewed??[]).map(item=>item.id===p.id?{id:next[0].id,sku:next[0].sku}:item);
-  }
-}
-export function saveFulfilment(form,values,shipItem=false) {
-  const o=adminState.orders.find(o=>o.id===form.dataset.order);
-  if(!o) return 'Order not found.';
-  if(shipItem&&o.status!=='Processing') return 'Only orders awaiting shipment can be shipped.';
-  return updateOrder(o,shipItem?'Shipped':values.get('status'),values.get('tracking').trim());
-}
-export function saveSettings(values) {
-  adminState.settings.shipping=moneyToCents(values.get('shipping'));
-  adminState.settings.threshold=moneyToCents(values.get('threshold'));
 }
 const columns=['sku','name','brand','category','status','featured','description','keywords','image','original','r2','variant_sku','variant_name','price','stock','min','variant_image'];
 const exportRows = products => products.flatMap(p=>p.variants.map(v=>[p.sku,p.name,p.brand,p.category,p.status,p.featured,p.description,p.keywords,p.image,p.original,p.r2,v.sku,v.name,(v.price/100).toFixed(2),v.stock,v.min,v.image??'']));
@@ -577,20 +486,4 @@ export function prepareProductImport(text) {
     touched.add(variantSku);
   }
   return next.filter(product=>touched.has(product.sku));
-}
-export function bulkUpdate(values) {
-  const ids=values.getAll('id'), action=values.get('action'), rows=adminState.products.filter(p=>ids.includes(p.id));
-  if(!rows.length) return 'Select at least one product.';
-  if(action==='Export selected') {exportData('products',rows);return 'CSV exported.';}
-  const status={'Publish':'Published','Move to draft':'Draft','Archive':'Archived'}[action];
-  for(const p of rows) {
-    if(status) p.status=status; else p.featured=action==='Feature on homepage';
-  }
-  return rows.length+' products updated.';
-}
-
-export function importProducts(text) {
- const products=prepareProductImport(text);
- for(const product of products){const old=adminState.products.find(p=>p.sku===product.sku);if(old)Object.assign(old,product);else adminState.products.push(product);}
- return products.length;
 }

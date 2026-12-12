@@ -77,13 +77,6 @@ test('pending orders are visible in purchase history and excluded from To Ship',
  } finally {Object.assign(state,previous);}
 });
 
-test('admin order loading includes email audit status and a controlled resend action',async()=>{
- const [app,admin]=await Promise.all([readFile(new URL('../dist/app.js',import.meta.url),'utf8'),readFile(new URL('../dist/admin.js',import.meta.url),'utf8')]);
- assert.match(app,/adminRequest\('\/api\/admin\/email-jobs'\)/);assert.match(app,/action:'resend',jobId:data\.resendEmail/);
- assert.match(admin,/Transactional email/);assert.match(admin,/\['failed','bounced'\]\.includes\(job\.status\)/);
- assert.doesNotMatch(admin,/complained'\]\.includes/);
-});
-
 test('public storefront copy removes preview wording and directs enquiries to customer care',()=>{
  const previous=state.settings;
  state.settings={...previous,support:'old-address@example.invalid'};

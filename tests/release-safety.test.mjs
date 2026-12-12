@@ -1,15 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {analyticsData} from '../dist/analytics.js';
-import {state,syncAutoReceipts} from '../dist/store.js';
 import worker from '../src/worker.mjs';
 test('test orders never become real revenue or invented visitor traffic',()=>{
  const result=analyticsData({from:'2026-11-20',to:'2026-11-20'},'1d',[{date:'2026-11-20',status:'Processing',paymentStatus:'paid',totals:{total:5000}}]);
  assert.equal(result.totals.sales,0);assert.equal(result.totals.visitors,0);assert.equal(result.totals.cartVisitors,0);
-});
-test('browser timers cannot mark server orders delivered',()=>{
- const previous=state.orders;
- try{state.orders=[{backendId:'server-order',status:'Shipped',shippedAt:1}];syncAutoReceipts(Date.now());assert.equal(state.orders[0].status,'Shipped');}finally{state.orders=previous;}
 });
 test('admin bulk import accepts a bounded batch and rejects unprivileged or oversized input',async()=>{
  const env={SUPABASE_URL:'https://tfrfkvkjmaqnpxdhxumr.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fake',SUPABASE_SECRET_KEY:'sb_secret_fake'};
