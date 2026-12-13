@@ -32,7 +32,7 @@ export const state = {
 };
 
 function initialAdminState() {
-  return {products:[],categories:[],searches:{},orders:[],archivedOrders:[],emailJobs:[],traffic:null,
+  return {products:[],categories:[],searches:[],missedSearches:[],orders:[],archivedOrders:[],emailJobs:[],traffic:null,
     settings:{shipping:0,threshold:0,homepage:{}},coupons:[]};
 }
 export const adminState=initialAdminState();

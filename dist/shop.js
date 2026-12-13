@@ -129,6 +129,8 @@ function pagination(path,params,paging,total) {
 }
 export function catalog(path,params,id='',remote) {
   const q=params.get('q')??'', brand=params.get('brand')??'', sort=params.get('sort')??'featured';
+  const preview=params.get('preview')==='1';
+  const searchParams={...(q?{q}:{}),...(preview?{preview:'1'}:{})};
   const all=remote?remote.products:matching(q).filter(p=>!id||p.category===id);
   const brands=remote?.brands??[...new Set(all.map(p=>p.brand))].sort();
   const rows=remote?all:all.filter(p=>!brand||p.brand===brand).sort((a,b)=>
@@ -138,9 +140,10 @@ export function catalog(path,params,id='',remote) {
   const paging=remote?{size:remote.pagination.pageSize,pages:remote.pagination.totalPages,page:remote.pagination.page,start:(remote.pagination.page-1)*remote.pagination.pageSize}:catalogPagination(params,rows.length);
   const title=q?'Search results':id?categoryName(id):'All products';
   return crumb(e(title))+'<div class="page-title"><h1>'+e(title)+'</h1><p>'+total+' product'+(total===1?'':'s')+(q?' for “'+e(q)+'”':'')+'</p></div>'+
-    '<div class="filters"><label>Category <select id="category-filter"><option value="'+href('/shop')+'">All categories</option>'+
-    categories.map(([cat,name])=>'<option value="'+e(href('/category/'+cat,q?{q}:{}))+'"'+selected(cat,id)+'>'+e(name)+'</option>').join('')+'</select></label>'+
-    '<form id="catalog-filters" data-path="'+e(path)+'"><input type="hidden" name="q" value="'+e(q)+'"><label>Brand <select name="brand"><option value="">All brands</option>'+
+    '<div class="filters"><label>Category <select id="category-filter"><option value="'+e(href('/shop',searchParams))+'">All categories</option>'+
+    categories.map(([cat,name])=>'<option value="'+e(href('/category/'+cat,searchParams))+'"'+selected(cat,id)+'>'+e(name)+'</option>').join('')+'</select></label>'+
+    '<form id="catalog-filters" data-path="'+e(path)+'"><input type="hidden" name="q" value="'+e(q)+'">'+
+    (preview?'<input type="hidden" name="preview" value="1">':'')+'<label>Brand <select name="brand"><option value="">All brands</option>'+
     brands.map(b=>'<option'+selected(b,brand)+'>'+e(b)+'</option>').join('')+'</select></label><label>Sort by <select name="sort">'+
     [['featured','Featured'],['price-up','Price · low to high'],['price-down','Price · high to low'],['name','Name · A to Z']].map(([k,v])=>'<option value="'+k+'"'+selected(k,sort)+'>'+v+'</option>').join('')+'</select></label><label>Products per page <select name="size">'+[30,50,100].map(size=>'<option value="'+size+'"'+selected(size,paging.size)+'>'+size+'</option>').join('')+'</select></label></form></div>'+
     (rows.length?grid(remote?rows:rows.slice(paging.start,paging.start+paging.size)):empty('No matching products','Try another keyword, or browse all products.',go('/shop','Shop all','btn primary')))+pagination(path,params,paging,total);

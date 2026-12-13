@@ -15,8 +15,9 @@ export function listingFromApi(row,{admin=false}={}) {
   };
 }
 
-export async function catalogRequest(path) {
-  const response = await fetch(path, {credentials:'same-origin', cache:'no-store'});
+export async function catalogRequest(path,{searchPreview=false}={}) {
+  const response = await fetch(path, {credentials:'same-origin',cache:'no-store',
+    ...(searchPreview?{headers:{'X-CVM-Search-Preview':'1'}}:{})});
   if (!response.ok) throw new Error('The catalog is temporarily unavailable. Please retry.');
   return response.json();
 }

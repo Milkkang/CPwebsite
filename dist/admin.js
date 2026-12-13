@@ -385,10 +385,25 @@ function salesTables(orders) {
   return '<div class="section-title admin-section"><h2>Daily sales</h2></div>'+table(['Date','Orders','Sales total'],days.map(([date,day])=>'<tr><td>'+e(date)+'</td><td>'+day.orders+'</td><td>'+cash(day.total)+'</td></tr>').join('')||'<tr><td colspan="3">No sales recorded.</td></tr>')+
     '<div class="section-title admin-section"><h2>Top products by units</h2></div>'+table(['Product','Units','Merchandise subtotal'],top.map(p=>'<tr><td>'+productLabel(findAdminProduct(p.id)??p,e(p.name))+'</td><td>'+p.units+'</td><td>'+cash(p.total)+'</td></tr>').join('')||'<tr><td colspan="3">No products sold.</td></tr>');
 }
+const searchTime=new Intl.DateTimeFormat('en-SG',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Singapore'});
+const searchRate=new Intl.NumberFormat('en-SG',{style:'percent',maximumFractionDigits:1});
+function searchTable(rows,emptyMessage) {
+  const headers=['Search term','Searches','No results','No-result rate','Last searched (SGT)','Storefront'];
+  return table(headers,rows.map(({term,searches,misses,updated_at})=>{
+    const lastSearched=updated_at?Date.parse(updated_at):NaN;
+    const time=Number.isFinite(lastSearched)?'<time datetime="'+e(updated_at)+'">'+e(searchTime.format(lastSearched))+'</time>':'—';
+    const rate=searches>0?searchRate.format(misses/searches):'—';
+    const preview=href('/search',{q:term,preview:'1'});
+    return '<tr><td>'+e(term)+'</td><td>'+e(searches)+'</td><td>'+e(misses)+'</td><td>'+rate+'</td><td>'+time+'</td>'+
+      '<td><a class="text-link" href="'+e(preview)+'" target="_blank" rel="noopener" aria-label="'+e('View results for '+term+' (opens in a new tab)')+'">View results ↗</a></td></tr>';
+  }).join('')||'<tr><td colspan="'+headers.length+'">'+e(emptyMessage)+'</td></tr>');
+}
 function searchPage() {
-  const rows=Object.entries(adminState.searches).sort((a,b)=>b[1].count-a[1].count);
-  return heading('Search insights','Shared storefront searches; rate limited and excluding email-like terms.')+
-    table(['Search term','Searches','No results'],rows.map(([q,n])=>'<tr><td>'+e(q)+'</td><td>'+n.count+'</td><td>'+n.misses+'</td></tr>').join('')||'<tr><td colspan="3">No searches recorded. Try the storefront search.</td></tr>');
+  return heading('Search insights','Cumulative searches from the storefront.')+
+    '<section aria-labelledby="search-misses"><div class="section-title admin-section"><h2 id="search-misses">Top searches with no results</h2></div>'+
+    searchTable(adminState.missedSearches,'No searches with zero results recorded.')+'</section>'+
+    '<section aria-labelledby="search-popular"><div class="section-title admin-section"><h2 id="search-popular">Most searched terms</h2></div>'+
+    searchTable(adminState.searches,'No storefront searches recorded.')+'</section>';
 }
 function homepagePage() {
   const c=adminHomepageSettings();

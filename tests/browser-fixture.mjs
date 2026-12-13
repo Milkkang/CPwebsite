@@ -45,7 +45,7 @@ export function browserFixture(t,initial,respond){
   const body=options.body?JSON.parse(options.body):undefined;
   requests.push({path:url.pathname,query:url.search,body});
   if(url.pathname==='/api/traffic')return Response.json({ok:true});
-  return respond(url,body);
+  return respond(url,body,options);
  });
  open(initial,false);
  return {app,dialog,imageDialog,imageTitle,image,toast,requests,localStorage,sessionStorage,open,documentListeners,captureListeners,windowListeners,
