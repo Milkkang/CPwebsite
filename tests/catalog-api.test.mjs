@@ -27,6 +27,33 @@ test('one read-only RPC per listing request uses only publishable privileges', a
   });
 });
 
+test('only an authenticated admin preview is excluded from search counts', async () => {
+  let session,lookups=0;
+  const recorded=[];
+  const cookie='__Host-cvm-session='+'a'.repeat(64);
+  const search=(q,headers={})=>worker.fetch(new Request('https://cpvaluemart.com/api/products?q='+q,{headers}),env);
+  const preview={'X-CVM-Search-Preview':'1'};
+  await withFetch(async (url,options)=>{
+    switch(new URL(url).pathname){
+      case '/rest/v1/rpc/read_catalog':return Response.json({products:[],pagination:{total:0}});
+      case '/rest/v1/rpc/resolve_web_session':lookups++;return Response.json(session);
+      case '/rest/v1/rpc/record_catalog_search':recorded.push(JSON.parse(options.body).p_term);return Response.json(true);
+      default:throw Error('Unexpected request');
+    }
+  },async()=>{
+    assert.equal((await search('signed-out',preview)).status,200);
+    session={account:{id:'user'},isAdmin:false};
+    assert.equal((await search('buyer',{...preview,Cookie:cookie})).status,200);
+    session={account:{id:'user'},isAdmin:true,recoveryOnly:true};
+    assert.equal((await search('recovery',{...preview,Cookie:cookie})).status,200);
+    session={account:{id:'admin'},isAdmin:true};
+    assert.equal((await search('admin-preview',{...preview,Cookie:cookie})).status,200);
+    assert.equal((await search('regular-search',{Cookie:cookie})).status,200);
+    assert.equal(lookups,3);
+    assert.deepEqual(recorded,['signed-out','buyer','recovery','regular-search']);
+  });
+});
+
 test('API denies mutation, invalid inputs and unknown SKU without HTML fallback', async () => {
   await withFetch(async()=>Response.json([]),async()=>{
     assert.equal((await call('/api/products','POST')).status,405);

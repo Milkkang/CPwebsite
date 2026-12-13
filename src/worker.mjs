@@ -1,4 +1,4 @@
-import { authRoute, handleAuth, db, hash } from './auth-api.mjs';
+import { authRoute, handleAuth, db, hash, identity } from './auth-api.mjs';
 import { ApiError, catalogRoute, readCatalog } from './catalog-api.mjs';
 import { commerceRoute, handleCommerce } from './commerce-api.mjs';
 import { emailRoute, handleEmail, processEmailJobs } from './email-api.mjs';
@@ -66,7 +66,12 @@ export default {
         response = json(result, 200, requestId);
         const params=new URL(request.url).searchParams;
         if(route==='products'&&request.method==='GET'&&params.get('q')&&(!params.has('page')||params.get('page')==='1')){
-          const record=(async()=>{const key=await hash(env.SUPABASE_SECRET_KEY+'|search|'+(request.headers.get('CF-Connecting-IP')??'unknown'));
+          const record=(async()=>{
+            if(request.headers.get('X-CVM-Search-Preview')==='1'){
+              const viewer=await identity(request,env,{required:false}).catch(()=>null);
+              if(viewer?.isAdmin)return;
+            }
+            const key=await hash(env.SUPABASE_SECRET_KEY+'|search|'+(request.headers.get('CF-Connecting-IP')??'unknown'));
             await db(env,'rpc/record_catalog_search',{method:'POST',body:{p_term:params.get('q'),p_results:result.pagination?.total??result.products?.length??0,p_key:key}});
           })().catch(()=>{});
           if(ctx?.waitUntil)ctx.waitUntil(record);else await record;

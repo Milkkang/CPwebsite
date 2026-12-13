@@ -86,7 +86,10 @@ const adminResources={
     adminState.archivedOrders=orders.filter(order=>order.archivedAt);
   },
   'email-jobs':data=>{adminState.emailJobs=data.jobs;},
-  search:data=>{adminState.searches=Object.fromEntries(data.searches.map(row=>[row.term,{count:row.searches,misses:row.misses}]));},
+  search:data=>{
+    adminState.searches=data.searches;
+    adminState.missedSearches=data.missedSearches??[];
+  },
   traffic:data=>{adminState.traffic=data.traffic;}
 };
 const adminPageResources=new Map([
@@ -302,7 +305,10 @@ function ensureStorefront(path,params) {
       const brandsQuery=new URLSearchParams();
       if(params.get('q'))brandsQuery.set('q',params.get('q'));
       if(category)brandsQuery.set('category',category);
-      const [result,facets]=await Promise.all([catalogRequest(catalogQuery(params,category)),catalogRequest('/api/brands?'+brandsQuery)]);
+      const searchPreview=params.get('preview')==='1';
+      const [result,facets]=await Promise.all([
+        catalogRequest(catalogQuery(params,category),{searchPreview}),catalogRequest('/api/brands?'+brandsQuery)
+      ]);
       data={products:result.products.map(listingFromApi),pagination:result.pagination,brands:facets.brands};
       rememberListings(data.products);
     }
@@ -824,10 +830,7 @@ document.addEventListener('change',async event=>{
     return;
   }
   if(isAdminLocation()){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
-  if(input.id==='category-filter') {
-    const q=route().params.get('q');
-    goTo(input.value===href('/shop')&&q?href('/shop',{q}):input.value);
-  }
+  if(input.id==='category-filter')goTo(input.value);
   if(input.form?.id==='catalog-filters'&&input.tagName==='SELECT') input.form.requestSubmit();
   if(input.form?.id==='admin-filter'&&['size','group','sort'].includes(input.name))input.form.requestSubmit();
   if(input.form?.id==='sales-year-form'&&input.name==='year')input.form.requestSubmit();

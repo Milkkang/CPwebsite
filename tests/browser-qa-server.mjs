@@ -35,7 +35,11 @@ createServer(async(req,res)=>{
   if(url.pathname==='/api/orders')return json({orders});
   if(url.pathname==='/api/admin/order-actions')return json({ok:true,testMode:true});
   if(url.pathname==='/api/admin/email-jobs')return json({jobs:[]});
-  if(url.pathname==='/api/admin/search')return json({searches:[{term:'qa',searches:3,misses:0}]});
+  if(url.pathname==='/api/admin/search'){
+   const updated_at='2026-12-12T17:12:00Z';
+   return json({searches:[{term:'qa',searches:12,misses:0,updated_at}],
+    missedSearches:[{term:'missing & 茶',searches:5,misses:4,updated_at}]});
+  }
   if(url.pathname==='/api/admin/categories')return json({categories:[category,otherCategory]});
   if(url.pathname==='/api/admin/traffic')return json({traffic:[{day:'2026-11-20',visit_sessions:12,cart_sessions:3}]});
   if(url.pathname==='/api/traffic')return json({recorded:true},202);

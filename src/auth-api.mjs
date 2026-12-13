@@ -139,8 +139,12 @@ export async function handleAuth(request,env) {
   if(!who.isAdmin)throw new ApiError(403,'ADMIN_REQUIRED','Administrator access is required.');
   if(path==='/api/admin/access'&&read)return result(publicIdentity(who));
   if(path==='/api/admin/search'&&read){
-   const rows=await db(env,'catalog_search_counts?select=term,searches,misses&order=searches.desc&limit=100');
-   return result({searches:rows.data});
+   const counts='catalog_search_counts?select=term,searches,misses,updated_at';
+   const [popular,missed]=await Promise.all([
+    db(env,counts+'&order=searches.desc,term.asc&limit=100'),
+    db(env,counts+'&misses=gt.0&order=misses.desc,searches.desc,term.asc&limit=10')
+   ]);
+   return result({searches:popular.data,missedSearches:missed.data});
   }
   if(path==='/api/admin/traffic'&&read){
    const rows=await db(env,'daily_site_traffic?select=day,visit_sessions,cart_sessions,breakdown&order=day.desc&limit=400');

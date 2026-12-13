@@ -7,8 +7,10 @@ test('admin sign-out drops private state and pending results before guest and me
  const buyer={id:'buyer',email:'buyer@example.invalid',verified:true};
  const publicRow=publicProduct('PUBLIC',{name:'Current public product',quantity:4,stock:15});
  const draft=publicProduct('DRAFT',{name:'Private draft',status:'Draft',quantity:3,stock:33});
+ const searchTerm='private term & 茶';
+ const previews=[];
  let account=admin,holdAdmin,releaseAdmin,holdCheckout;
- const browser=browserFixture(t,'/#/admin/products',async(url,body)=>{
+ const browser=browserFixture(t,'/#/admin/products',async(url,body,options)=>{
   switch(url.pathname){
    case '/api/auth/session':return Response.json({account,isAdmin:account===admin,recoveryOnly:false});
    case '/api/auth/logout':account=null;return Response.json({ok:true});
@@ -22,7 +24,10 @@ test('admin sign-out drops private state and pending results before guest and me
    case '/api/admin/orders':
    case '/api/orders':return Response.json({orders:[]});
    case '/api/admin/email-jobs':return Response.json({jobs:[]});
-   case '/api/admin/search':return Response.json({searches:[{term:'private term',searches:19,misses:2}]});
+   case '/api/admin/search':return Response.json({
+    searches:[{term:'popular term',searches:101,misses:0}],
+    missedSearches:[{term:searchTerm,searches:30,misses:24,updated_at:'2026-12-12T17:12:00Z'}]
+   });
    case '/api/admin/traffic':return Response.json({traffic:[{day:'2026-12-10',visit_sessions:50}]});
    case '/api/config':return Response.json(publicConfig);
    case '/api/addresses':return Response.json({addresses:[{id:'address',full_name:'Fixture',address_line:'Fixture Road',postal_code:'123456',is_default:true}]});
@@ -33,7 +38,9 @@ test('admin sign-out drops private state and pending results before guest and me
    case '/api/offers':return Response.json({offers:[]});
    case '/api/products/PUBLIC':return Response.json({product:publicRow});
    case '/api/brands':return Response.json({brands:[publicRow.brand]});
-   case '/api/products':return Response.json({products:[publicRow],pagination:{total:1,totalPages:1,page:1,pageSize:30}});
+   case '/api/products':
+    if(options.headers?.['X-CVM-Search-Preview']==='1')previews.push(url.searchParams.get('q'));
+    return Response.json({products:[publicRow],pagination:{total:1,totalPages:1,page:1,pageSize:30}});
    case '/api/shopping':return Response.json({cart:account===buyer?[{sku:'PUBLIC',quantity:2,product:publicRow}]:[],
     saved:account===buyer?['PUBLIC']:[],savedProducts:account===buyer?[publicRow]:[],
     recent:account===buyer?['PUBLIC']:[],recentProducts:account===buyer?[publicRow]:[]});
@@ -51,6 +58,17 @@ test('admin sign-out drops private state and pending results before guest and me
  assert.equal(adminState.products.find(row=>row.sku==='DRAFT').variants[0].stock,33);
  assert.equal(browser.localStorage.length,0);
  assert.equal(browser.sessionStorage.getItem('cvm-product-draft:admin:DRAFT'),null);
+ browser.open('/admin/search',true);await settle();
+ const insight=browser.app.innerHTML;
+ assert.match(insight,/Top searches with no results[\s\S]*private term &amp; 茶[\s\S]*80%[\s\S]*13 Dec 2026/);
+ assert.match(insight,/Most searched terms[\s\S]*popular term/);
+ const href=insight.match(/href="([^"]+)" target="_blank" rel="noopener" aria-label="View results for private/)[1].replaceAll('&amp;','&');
+ assert.equal(new URLSearchParams(href.split('?')[1]).get('q'),searchTerm);
+ browser.open(href,true);await settle();
+ assert.match(browser.app.innerHTML,/Search results/);
+ assert.match(browser.app.innerHTML,/name="preview" value="1"/);
+ assert.deepEqual(previews,[searchTerm]);
+ browser.open('/admin/products',true);await settle();
  holdAdmin=new Promise(resolve=>{releaseAdmin=resolve;});
  browser.documentListeners.get('visibilitychange')();await settle();
  browser.dialog.open=true;browser.dialog.innerHTML='Sensitive tracking';
@@ -68,7 +86,8 @@ test('admin sign-out drops private state and pending results before guest and me
  assert.deepEqual(adminState.products,[]);
  assert.deepEqual(adminState.orders,[]);
  assert.deepEqual(adminState.coupons,[]);
- assert.deepEqual(adminState.searches,{});
+ assert.deepEqual(adminState.searches,[]);
+ assert.deepEqual(adminState.missedSearches,[]);
  assert.equal(adminState.traffic,null);
  assert.deepEqual(state.cart,{});
  await submitAuth({id:'auth-login'},{email:buyer.email,password:'synthetic'});

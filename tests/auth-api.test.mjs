@@ -82,6 +82,43 @@ test('database identity controls admin status; recovery session cannot read memb
  });
 });
 
+test('admin search insights ranks misses independently of popular terms and returns timestamps',async()=>{
+ const cookie='__Host-cvm-session='+'a'.repeat(64);
+ const updated_at='2026-12-12T17:12:00Z';
+ const popular={term:'popular',searches:200,misses:0,updated_at};
+ const missed={term:'missed',searches:6,misses:6,updated_at};
+ let admin=false;
+ const orders=[];
+ await mocked(async(url,options)=>{
+  const {pathname,searchParams}=new URL(url);
+  if(pathname.endsWith('resolve_web_session'))return Response.json({account,isAdmin:admin});
+  assert.equal(pathname,'/rest/v1/catalog_search_counts');
+  assert.equal(options.headers.apikey,env.SUPABASE_SECRET_KEY);
+  assert.equal(searchParams.get('select'),'term,searches,misses,updated_at');
+  orders.push(searchParams.get('order'));
+  if(searchParams.get('misses')==='gt.0'){
+   assert.equal(searchParams.get('order'),'misses.desc,searches.desc,term.asc');
+   assert.equal(searchParams.get('limit'),'10');
+   return Response.json([missed]);
+  }
+  assert.equal(searchParams.get('order'),'searches.desc,term.asc');
+  assert.equal(searchParams.get('limit'),'100');
+  return Response.json([popular]);
+ },async()=>{
+  const path='/api/admin/search';
+  assert.equal((await run(path)).status,401);
+  assert.equal((await run(path,undefined,{cookie})).status,403);
+  assert.deepEqual(orders,[]);
+  admin=true;
+  const response=await run(path,undefined,{cookie});
+  assert.equal(response.status,200);
+  const {searches,missedSearches}=await response.json();
+  assert.deepEqual(searches,[popular]);
+  assert.deepEqual(missedSearches,[missed]);
+  assert.equal(orders.length,2);
+ });
+});
+
 test('admin coupon deletion uses a versioned soft delete and filters deleted coupons',async()=>{
  const cookie='__Host-cvm-session='+'a'.repeat(64);
  const payload={action:'deleteCoupon',code:'PROMO-10',version:2};
