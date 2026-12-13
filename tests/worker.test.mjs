@@ -49,3 +49,25 @@ test('logs exclude query strings, private path segments, tokens and headers', as
   assert.equal(record.route, 'unmatched-api');
   assert.equal(record.status, 404);
 });
+
+test('Admin URLs serve the app shell on direct requests and reloads',async()=>{
+ const paths=[];
+ const assets={fetch:async request=>{
+  const path=new URL(request.url).pathname;
+  paths.push(path);
+  return new Response(path==='/'?'Admin app shell':'Not found',{status:path==='/'?200:404});
+ }};
+ const request=(path,method='GET')=>worker.fetch(new Request('https://cpvaluemart.com'+path,{method}),{ASSETS:assets});
+ for(const path of ['/admin','/admin/products/SKU-1?page=2','/admin?mode=recover']){
+  const response=await request(path);
+  assert.equal(response.status,200);
+  assert.equal(await response.text(),'Admin app shell');
+  assert.equal(response.headers.get('x-robots-tag'),'noindex');
+ }
+ const head=await request('/admin','HEAD');
+ assert.equal(head.status,200);
+ assert.equal(await head.text(),'');
+ assert.equal((await request('/admin/orders','POST')).status,405);
+ assert.equal((await request('/administrator')).status,404);
+ assert.deepEqual(paths,['/','/','/','/','/administrator']);
+});

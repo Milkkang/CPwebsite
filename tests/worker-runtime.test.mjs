@@ -62,7 +62,7 @@ test('real Workers runtime can read Supabase and refuses upstream redirects', as
   } finally { await mf.dispose(); }
 });
 
-test('real Workers auth runtime encrypts sessions and serves protected callback HTML',async()=>{
+test('real Workers auth runtime encrypts sessions and serves callback and Admin pages',async()=>{
  const origin='https://tfrfkvkjmaqnpxdhxumr.supabase.co';
  const user='55555555-5555-4555-8555-555555555555',session='66666666-6666-4666-8666-666666666666';
  const token='fake.'+Buffer.from(JSON.stringify({sub:user,session_id:session,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.signature';
@@ -87,6 +87,12 @@ test('real Workers auth runtime encrypts sessions and serves protected callback 
   assert.notEqual(stored.access_token_encrypted,token);assert.equal(stored.session_hash.length,64);
   const callback=await mf.dispatchFetch('https://cpvaluemart.com/auth/reset?token_hash=fixture&type=recovery');
   assert.equal(callback.status,200);assert.equal(assetPath,'/');assert.equal(callback.headers.get('referrer-policy'),'no-referrer');assert.ok(callback.headers.get('content-security-policy').includes("frame-ancestors 'none'"));
+  const admin=await mf.dispatchFetch('https://cpvaluemart.com/admin/orders/CVM-1234?tab=shipment',{redirect:'manual'});
+  assert.equal(admin.status,200);
+  assert.equal(assetPath,'/');
+  assert.equal(admin.headers.get('x-robots-tag'),'noindex');
+  const anonymousAccess=await mf.dispatchFetch('https://cpvaluemart.com/api/admin/access');
+  assert.equal(anonymousAccess.status,401);
  }finally{await mf.dispose();}
 });
 

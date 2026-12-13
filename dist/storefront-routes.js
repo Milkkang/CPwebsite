@@ -1,5 +1,7 @@
 export const isPublicCatalogPath = path => /^\/(?:product\/[A-Za-z0-9_-]{1,100}|category\/[a-z0-9-]+)$/.test(path);
 
+export const isAdminPath = path => /^\/admin(?:\/|$)/.test(path);
+
 export function routePath(path, params={}) {
   const query = new URLSearchParams(params).toString();
   return query ? path+'?'+query : path;

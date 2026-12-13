@@ -10,7 +10,7 @@ test('product pages load and save independently while order email reports its ow
  let releaseEmail;
  const emailWait=new Promise(resolve=>{releaseEmail=resolve;});
  let emailDown=true,homepage={title:'Before',version:1},configWrites=0;
- const browser=browserFixture(t,'/#/admin/products',async(url,body)=>{
+ const browser=browserFixture(t,'/admin/products',async(url,body)=>{
   switch(url.pathname){
    case '/api/auth/session':return Response.json({account,isAdmin:true,recoveryOnly:false});
    case '/api/admin/access':return Response.json({account,isAdmin:true});
@@ -42,7 +42,7 @@ test('product pages load and save independently while order email reports its ow
   }
  });
  const status={hidden:true},form={id:'product-editor',dataset:{id:row.sku},querySelectorAll:()=>[],
-  querySelector(selector){return selector==='a.btn'?{getAttribute:()=>'/#/admin/products'}:status;}
+  querySelector(selector){return selector==='a.btn'?{getAttribute:()=>'/admin/products'}:status;}
  };
  let orderFormMounts=0,html='';
  Object.defineProperty(browser.app,'innerHTML',{get:()=>html,set(value){html=value;if(html.includes('id="order-editor"'))orderFormMounts++;}});
@@ -64,17 +64,18 @@ test('product pages load and save independently while order email reports its ow
  await settle();
  assert.match(browser.app.innerHTML,/Fixture product/);
  assert.deepEqual(browser.requests.map(request=>request.path).sort(),['/api/admin/categories','/api/admin/products','/api/auth/session']);
- browser.open('/#/admin/products/'+row.sku,true);await settle();
+ browser.open('/admin/products/'+row.sku,true);await settle();
  assert.match(browser.app.innerHTML,/Save product/);
  browser.captureListeners.get('submit')({target:form,preventDefault(){},stopImmediatePropagation(){}});
  await settle();
  assert.equal(row.name,'Updated fixture product');
+ assert.equal(browser.location.href,'https://cpvaluemart.com/admin/products');
  assert.equal(browser.requests.filter(request=>request.body?.sku===row.sku).length,1);
  assert.equal(browser.requests.some(request=>request.path==='/api/admin/email-jobs'),false);
- browser.open('/#/admin/orders',true);await settle();
+ browser.open('/admin/orders',true);await settle();
  assert.match(browser.app.innerHTML,/CVM-1044/);
  assert.equal(browser.requests.some(request=>request.path==='/api/admin/email-jobs'),false);
- browser.open('/#/admin/orders/CVM-1044',true);await settle();
+ browser.open('/admin/orders/CVM-1044',true);await settle();
  assert.match(browser.app.innerHTML,/Fulfilment/);
  assert.match(browser.app.innerHTML,/Loading transactional email/);
  const mounted=orderFormMounts;
@@ -87,7 +88,7 @@ test('product pages load and save independently while order email reports its ow
  assert.match(browser.app.innerHTML,/data-resend-email="retryable"/);
  assert.doesNotMatch(browser.app.innerHTML,/data-resend-email="excluded"/);
 
- browser.open('/#/admin/homepage',true);await settle();
+ browser.open('/admin/homepage',true);await settle();
  const homepageForm={id:'homepage-form',fields:{eyebrow:'Fixture',title:'New <shop>\nSingapore',description:'',
   primaryLabel:'Browse',primaryPath:'javascript:alert(1)',secondaryLabel:'',secondaryPath:'/offers',categoryTitle:'Categories',categoryId:'others'}};
  const submitHomepage=()=>browser.documentListeners.get('submit')({target:homepageForm,preventDefault(){}});

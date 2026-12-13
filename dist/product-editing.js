@@ -1,7 +1,8 @@
 import {cash,escape as e,findAdminProduct,getVariant,adminState,imageUrl} from './store.js';
 import {productCategoryEditor,productDetailsEditor,productPriceEditor,refreshEditorPhotos} from './admin.js';
+import {storefrontLocation} from './storefront-routes.js';
 
-const listRoute=/^#\/admin\/products(?:\?|$)/;
+const listRoute=/^\/admin\/products(?:\?|$)/;
 const inputs=form=>[...form.querySelectorAll('input:not([type=hidden]), select, textarea')];
 const valuesOf=form=>Object.fromEntries(inputs(form).map(input=>[input.name,input.type==='checkbox'?input.checked:input.value]));
 const priceInCents=value=>{
@@ -46,12 +47,12 @@ export function productEditPayload(mode,data,product) {
   return {fields,stock:data.has('stock')?integer('stock',product.reserved??0,1000000):undefined};
 }
 
-export function initProductEditing({app,account,render,writeProduct,writePrices,refreshProducts,fullPayload,message}) {
+export function initProductEditing({app,account,render,goTo,writeProduct,writePrices,refreshProducts,fullPayload,message}) {
   const drawer=document.getElementById('product-drawer');
   const popover=document.getElementById('product-popover');
   const bulk=document.getElementById('product-price-dialog');
   let dialogsBound=false;
-  let active,full,shownHash,shownAccount;
+  let active,full,shownRoute,shownAccount;
   const listPositions=new Map();
   const drafts=new Map();
   try{
@@ -190,7 +191,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
           return;
         }
       }
-      if(active!==edit||!listRoute.test(location.hash))return;
+      if(active!==edit||storefrontLocation(location)[0]!=='/admin/products')return;
       closeEdit(false);
       render({refreshProductEditor:true});
       const target=[...app.querySelectorAll('[data-edit-value], [data-expand-product], [data-product-popover], [data-product-drawer], [data-bulk-prices]')]
@@ -253,7 +254,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
       if(full!==edit||account()!==owner)return;
       discardDraft(edit);
       const back=form.querySelector('a.btn').getAttribute('href');
-      location.hash=back;
+      goTo(back);
       message('Product saved.');
     }catch(error){
       if(full!==edit)return;
@@ -335,18 +336,18 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
       closeEdit(false);full=undefined;shownAccount=undefined;
       for(const container of [drawer,popover,bulk])if(container)container.innerHTML='';
     },
-    beforeRender(hash,owner,force){
+    beforeRender(route,owner,force){
       // Keep the focused editor through background renders, but clear it on navigation or sign-out.
-      const same=shownHash===hash&&shownAccount===owner&&owner;
+      const same=shownRoute===route&&shownAccount===owner&&owner;
       if(same&&!force&&(active||full))return false;
       if(shownAccount!==owner)listPositions.clear();
-      else if(listRoute.test(shownHash)){
+      else if(listRoute.test(shownRoute)){
         const table=app.querySelector('.product-table');
-        if(table)listPositions.set(shownHash,{x:table.scrollLeft,y:scrollY,selected:new Set(selectedProducts().map(input=>input.value))});
+        if(table)listPositions.set(shownRoute,{x:table.scrollLeft,y:scrollY,selected:new Set(selectedProducts().map(input=>input.value))});
       }
       closeEdit(false);
       full=undefined;
-      shownHash=hash;
+      shownRoute=route;
       shownAccount=owner;
       return true;
     },
@@ -354,7 +355,7 @@ export function initProductEditing({app,account,render,writeProduct,writePrices,
       if(!shownAccount)return;
       const form=app.querySelector('#product-editor');
       if(form)restoreDraft(form,shownAccount);
-      const position=listPositions.get(shownHash);
+      const position=listPositions.get(shownRoute);
       const table=app.querySelector('.product-table');
       if(!position||!table)return;
       table.scrollLeft=position.x;

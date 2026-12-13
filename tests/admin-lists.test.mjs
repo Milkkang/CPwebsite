@@ -106,7 +106,7 @@ test('customer order value uses paid live sales and the order link filters by ex
   ];
   const customers=adminPage('customers',undefined,new URLSearchParams());
   assert.match(customers,/buyer\+shop@example\.invalid<\/td><td>5<\/td><td>S\$5\.00/);
-  assert.match(customers,/#\/admin\/orders\?customer=buyer%2Bshop%40example\.invalid/);
+  assert.match(customers,/href="\/admin\/orders\?customer=buyer%2Bshop%40example\.invalid/);
   const orders=adminPage('orders',undefined,new URLSearchParams({customer:row.email}));
   assert.match(orders,/CVM-LIVE/);
   assert.match(orders,/CVM-PENDING/);

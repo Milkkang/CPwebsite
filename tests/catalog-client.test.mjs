@@ -29,11 +29,11 @@ test('a product view starts only after its API product has loaded',()=>{
   assert.equal(isNewProductView({sku:'SKU_1'},'/product/SKU_1','/product/SKU_1'),false);
 });
 
-test('public product and category links use paths while account and editor links still use hashes',()=>{
+test('public catalog and Admin links use paths while account links still use hashes',()=>{
   assert.equal(href('/product/SKU_1',{sku:'SKU_1'}),'/product/SKU_1?sku=SKU_1');
   assert.equal(href('/category/oral-care',{page:2}),'/category/oral-care?page=2');
   assert.equal(href('/account',{next:'/product/SKU_1'}),'/#/account?next=%2Fproduct%2FSKU_1');
-  assert.equal(href('/admin/products'),'#/admin/products');
+  assert.equal(href('/admin/products',{page:2}),'/admin/products?page=2');
   const frame=shopFrame('');
   assert.match(frame,/href="\/category\/oral-care"/);
   assert.match(frame,/href="\/#\/cart"/);
