@@ -81,16 +81,16 @@ export function adminGate(params) {
  const mode=params.get('mode');
  const status='<p data-auth-status role="status" class="notice" hidden></p>';
  const email=input('Email address','email','email','autocomplete="username" maxlength="254"');
- const back='<a href="#/admin" class="text-link">Back to admin sign in</a>';
+ const back='<a href="/admin" class="text-link">Back to admin sign in</a>';
  let body;
  if(auth.loading)body='<h1>Admin sign in</h1><p role="status">Checking your session…</p>';
  else if(auth.error)body='<h1>Admin sign in</h1><p role="alert">'+e(auth.error)+'</p><button class="btn primary" data-auth-retry>Try again</button>';
  else if(auth.recoveryOnly)return '<main class="wrap admin-auth" id="main">'+authForms(params)+'</main>';
  else if(mode==='recover')body='<h1>Reset your admin password</h1><form id="auth-recover" class="form-stack">'+email+'<button class="btn primary">Send reset email</button>'+status+'</form>'+back;
- else if(auth.account)body='<h1>Admin sign in</h1><p role="alert">This account does not have administrator access.</p><button class="btn primary" data-sign-out>Sign out to switch accounts</button><a href="#/admin?mode=recover" class="text-link">Forgot password?</a>';
- else body='<h1>Admin sign in</h1><form id="auth-login" class="form-stack">'+email+pass()+'<button class="btn primary">Sign in</button>'+status+'</form><a href="#/admin?mode=recover" class="text-link">Forgot password?</a>';
+ else if(auth.account)body='<h1>Admin sign in</h1><p role="alert">This account does not have administrator access.</p><button class="btn primary" data-sign-out>Sign out to switch accounts</button><a href="/admin?mode=recover" class="text-link">Forgot password?</a>';
+ else body='<h1>Admin sign in</h1><form id="auth-login" class="form-stack">'+email+pass()+'<button class="btn primary">Sign in</button>'+status+'</form><a href="/admin?mode=recover" class="text-link">Forgot password?</a>';
  return '<main class="wrap admin-auth" id="main"><section class="panel narrow form-stack">'+
-  '<a class="logo" href="#/"><span class="mark" aria-hidden="true"></span><span>CP Value Mart</span></a>'+body+'</section></main>';
+  '<a class="logo" href="/#/"><span class="mark" aria-hidden="true"></span><span>CP Value Mart</span></a>'+body+'</section></main>';
 }
 export function profilePanel(){return '<section class="panel"><h2>Account details</h2><form id="auth-profile" class="form-stack"><label>Name<input name="name" value="'+e(auth.account?.name)+'" required maxlength="80" autocomplete="name"></label><label>Checkout email<input type="email" name="checkoutEmail" value="'+e(auth.account?.checkoutEmail??'')+'" maxlength="254" autocomplete="email" aria-describedby="checkout-email-help"></label><p id="checkout-email-help" class="subtle">Leave blank to use your sign-in email. This address is filled in automatically on Stripe.</p><button class="btn outline">Save account details</button><p data-auth-status role="status" class="notice" hidden></p></form></section>';}
 export function passwordPanel(){return '<section class="panel"><h2>Change password</h2><p>'+passwordHelp+' After saving, sign in again with your new password.</p><form id="auth-password" class="form-stack">'+input('Current password','currentPassword','password','autocomplete="current-password" maxlength="128"')+input('New password','password','password',newPasswordAttrs)+input('Confirm new password','confirmPassword','password',newPasswordAttrs)+'<button class="btn primary">Save password</button><p data-auth-status role="status" class="notice" hidden></p></form></section>';}

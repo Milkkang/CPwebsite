@@ -2,7 +2,7 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
-import {isPublicCatalogPath} from '../dist/storefront-routes.js';
+import {isAdminPath,isPublicCatalogPath} from '../dist/storefront-routes.js';
 const root=resolve('dist');
 const category={id:'acceptance',name:'QA Products',published:true,sort_order:0,version:1};
 const otherCategory={...category,id:'qa-other',name:'QA Other'};
@@ -51,9 +51,9 @@ createServer(async(req,res)=>{
   return json({error:{message:'Missing QA fixture'}},404);
  }
  try{
-  const storefront=url.pathname==='/'||isPublicCatalogPath(url.pathname);
-  let path=url.pathname==='/qa'?resolve('tests/browser-acceptance.html'):url.pathname.startsWith('/fixtures/')?resolve('tests'+url.pathname):resolve(root,'.'+(storefront?'/index.html':url.pathname));
+  const appRoute=url.pathname==='/'||isPublicCatalogPath(url.pathname)||isAdminPath(url.pathname);
+  let path=url.pathname==='/qa'?resolve('tests/browser-acceptance.html'):url.pathname.startsWith('/fixtures/')?resolve('tests'+url.pathname):resolve(root,'.'+(appRoute?'/index.html':url.pathname));
   if(!path.startsWith(root+'/')&&!path.startsWith(resolve('tests')+'/'))throw Error();
   const bytes=await readFile(path);res.writeHead(200,{'Content-Type':({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})[extname(path)]??'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
  }catch{res.writeHead(404);res.end('Not found');}
-}).listen(8788,'127.0.0.1',()=>console.log('Isolated QA: http://127.0.0.1:8788/qa and /#/admin/products'));
+}).listen(8788,'127.0.0.1',()=>console.log('Isolated QA: http://127.0.0.1:8788/qa and /admin/products'));

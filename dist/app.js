@@ -6,7 +6,7 @@ import {href,home,shopFrame,catalog,detail,cart,checkout,account,orders,recently
 import {adminPage,adminLoadStatus,adminEmailPanel,adminOrderSummary,canShipOrder,canDeliverOrder,couponEditor,exportData,exportRevenueReport,revenueDateError,prepareProductImport,refreshEditorPhotos} from './admin.js';
 import {initProductEditing} from './product-editing.js';
 import {listingFromApi,catalogRequest,catalogQuery,isNewProductView} from './catalog-client.js';
-import {isPublicCatalogPath,routePath,storefrontLocation,legacyCatalogDestination} from './storefront-routes.js';
+import {isAdminPath,isPublicCatalogPath,routePath,storefrontLocation,legacyCatalogDestination} from './storefront-routes.js';
 import {trackTraffic} from './site-traffic.js';
 
 const app=document.getElementById('app'), toast=document.getElementById('toast'), modal=document.getElementById('dialog');
@@ -199,7 +199,7 @@ function productFormPayload(form,data) {
 }
 const productEditing=initProductEditing({
   app,account:()=>auth.isAdmin&&!auth.recoveryOnly?auth.account?.id:undefined,
-  render,writeProduct:writeAdminProduct,writePrices:rows=>adminRequest('/api/admin/import',{rows}),
+  render,goTo,writeProduct:writeAdminProduct,writePrices:rows=>adminRequest('/api/admin/import',{rows}),
   refreshProducts:async()=>{
     const revision=authRevision();
     await loadAdminResource('products',{refresh:true});
@@ -339,8 +339,10 @@ const previousAdminRoutes=new Map([
   ['/admin/reports','/admin'],['/admin/media','/admin/products'],['/admin/inventory','/admin/products']
 ]);
 const privateBuyerRoutes=new Set(['/cart','/orders','/saved','/recently-viewed','/confirmation']);
+const isAdminLocation=()=>isAdminPath(storefrontLocation(location)[0]);
 function route() {
   const [path,qs]=storefrontLocation(location);
+  const admin=isAdminPath(path);
   const query=new URLSearchParams(qs);
   if(path==='/confirmation'){
     if(query.has('session_id')){
@@ -356,7 +358,8 @@ function route() {
   }else{
     returnSession='';checkoutReturn=undefined;
   }
-  let destination=previousAdminRoutes.get(path)??path;
+  const normalizedPath=admin?path.replace(/\/+$/,''):path;
+  let destination=previousAdminRoutes.get(normalizedPath)??normalizedPath;
   let params=Object.fromEntries(query);
   const section='/'+path.replace(/^\//,'').split('/')[0];
   if(section==='/tracking') {
@@ -371,7 +374,8 @@ function route() {
   }
   const retiredRating=destination==='/orders'&&params.view==='rate';
   if(retiredRating)delete params.view;
-  if(destination!==path||retiredRating) history.replaceState(history.state,'',href(destination,params));
+  const legacyAdmin=admin&&location.hash.startsWith('#/');
+  if(destination!==path||retiredRating||legacyAdmin) history.replaceState(history.state,'',href(destination,params));
   return {path:destination,params:new URLSearchParams(params)};
 }
 function returnAfterSignIn(next) {
@@ -399,7 +403,8 @@ function render({scroll=false,refreshProductEditor=false}={}) {
     const owner=state.account.id;
     if(['account','orders'].includes(key)&&owner!==ordersOwner&&ordersRequest?.owner!==owner)void loadOrders();
   }
-  if(!productEditing.beforeRender(location.hash,auth.isAdmin&&!auth.recoveryOnly&&!showAdminGate&&!restoringPage?auth.account?.id:undefined,refreshProductEditor))return;
+  const pageRoute=routePath(path,params);
+  if(!productEditing.beforeRender(pageRoute,auth.isAdmin&&!auth.recoveryOnly&&!showAdminGate&&!restoringPage?auth.account?.id:undefined,refreshProductEditor))return;
   const productView=key==='product'?path+'?'+(params.get('sku')??''):'';
   const publicCatalog=['','shop','search','categories','category','product','cart','checkout','delivery','offers'].includes(key);
   if(publicCatalog&&path!==lastPath&&storefront.key===storefrontKey(path,params))storefront={key:'',data:null,error:null};
@@ -454,7 +459,7 @@ function render({scroll=false,refreshProductEditor=false}={}) {
     }
   }
   document.body.classList.toggle('admin-body',admin);
-  const gate=showAdminGate?{route:location.hash, account:auth.account?.id, body}:null;
+  const gate=showAdminGate?{route:pageRoute, account:auth.account?.id, body}:null;
   // Keep the form mounted when a background refresh leaves the route and session unchanged.
   if(!gate||gate.route!==renderedAdminGate?.route||gate.account!==renderedAdminGate.account||gate.body!==renderedAdminGate.body)
     app.innerHTML=admin?body:shopFrame(body,params.get('q')??'',{showDeliveryThreshold:storefrontDeliveryLoaded});
@@ -473,7 +478,11 @@ function navigate(path,params={}) {
 function goTo(destination) {
   const url=new URL(destination,location.href);
   if(location.href===url.href) render();
-  else location.assign(url.href);
+  else if(url.origin===location.origin&&isAdminPath(url.pathname)&&isAdminPath(location.pathname)){
+    // Admin navigation keeps the product editor's drafts and list position in memory.
+    history.pushState(null,'',url.href);
+    renderNavigation();
+  }else location.assign(url.href);
 }
 function redirectLegacyCatalog() {
   const destination=legacyCatalogDestination(location);
@@ -512,7 +521,7 @@ document.addEventListener('submit', async event=>{
   event.preventDefault();
   const data=new FormData(form), f=Object.fromEntries(data);
   if(form.id.startsWith('auth-')) {
-    const admin=location.hash.startsWith('#/admin');
+    const admin=isAdminLocation();
     const button=event.submitter??form.querySelector('button');if(button?.disabled)return;
     if(button)button.disabled=true;
     const status=form.querySelector('[data-auth-status]');if(status){status.hidden=false;status.textContent='Please wait…';}
@@ -557,7 +566,7 @@ document.addEventListener('submit', async event=>{
     }finally{button.disabled=false;}
     return;
   }
-  if(location.hash.startsWith('#/admin')) {try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
+  if(isAdminLocation()) {try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
 
   let error;
   switch(form.id) {
@@ -641,6 +650,16 @@ document.addEventListener('submit', async event=>{
   if(error) message(error);
 });
 document.addEventListener('click', async event=>{
+  if(event.button===0&&!event.defaultPrevented&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&isAdminPath(location.pathname)){
+    const anchor=event.target.closest('a[href]');
+    if(anchor&&(!anchor.target||anchor.target==='_self')&&!anchor.hasAttribute('download')){
+      const url=new URL(anchor.href);
+      if(url.origin===location.origin&&isAdminPath(url.pathname)){
+        event.preventDefault();
+        return goTo(url.href);
+      }
+    }
+  }
   const button=event.target.closest('button');
   if(!button) return;
   const data=button.dataset;
@@ -648,7 +667,7 @@ document.addEventListener('click', async event=>{
   if('authRetry'in data){await refreshSession();return;}
   if('signOut' in data){
     if(button.disabled)return;
-    const admin=location.hash.startsWith('#/admin');
+    const admin=isAdminLocation();
     button.disabled=true;
     try{await signOut();navigate(admin?'/admin':'/account');message('Signed out.');}
     catch(error){button.disabled=false;message(error.message);}
@@ -681,7 +700,7 @@ document.addEventListener('click', async event=>{
     if(!shipping)modal.querySelector('button[type=submit]').focus();
     return;
   }
-  if(location.hash.startsWith('#/admin')){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
+  if(isAdminLocation()){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
   if('orderGroups' in data){for(const group of document.querySelectorAll('.order-date-group'))group.open=data.orderGroups==='expand';}
   else if('imagePreview' in data) openImage(button);
   else if('closeImage' in data) imageDialog.close();
@@ -804,7 +823,7 @@ document.addEventListener('change',async event=>{
     for(const card of input.form.querySelectorAll('[data-checkout-address]'))card.hidden=card.dataset.checkoutAddress!==input.value;
     return;
   }
-  if(location.hash.startsWith('#/admin')){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
+  if(isAdminLocation()){try{await adminRequest('/api/admin/access');}catch(error){if(auth.isAdmin)await refreshSession();return;}}
   if(input.id==='category-filter') {
     const q=route().params.get('q');
     goTo(input.value===href('/shop')&&q?href('/shop',{q}):input.value);
@@ -830,7 +849,7 @@ async function refreshVisiblePage(){
   await refreshSession();
   if(!productEditing.isEditing())adminRequests.clear();
   restoringPage=false;
-  if(auth.account&&!auth.recoveryOnly&&!route().path.startsWith('/admin')){
+  if(auth.account&&!auth.recoveryOnly&&!isAdminLocation()){
     loadMemberShopping().catch(()=>{});
     ordersOwner='';
   }
@@ -843,7 +862,16 @@ window.addEventListener('pageshow',event=>{
   if(!event.persisted)return;
   restoringPage=true;render();void refreshVisiblePage();
 });
-window.addEventListener('hashchange',()=>{if(redirectLegacyCatalog())return;if(imageDialog.open)imageDialog.close();if(modal.open)modal.close();render({scroll:true});});
+function renderNavigation(){
+  if(redirectLegacyCatalog())return;
+  if(imageDialog.open)imageDialog.close();
+  if(modal.open)modal.close();
+  render({scroll:true});
+}
+window.addEventListener('hashchange',renderNavigation);
+window.addEventListener('popstate',()=>{
+  if(!location.hash&&isAdminPath(location.pathname))renderNavigation();
+});
 let lastAuthRevision=authRevision();
 setAuthListener(()=>{
  const revision=authRevision();

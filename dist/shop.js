@@ -1,11 +1,10 @@
 import {state,cash,escape as e,categories,categoryName,productPrice,cartLines,totals,matching,imageUrl,statusList,findProduct,buyerOrders,homepageSettings} from './store.js';
-import {isPublicCatalogPath,routePath} from './storefront-routes.js';
+import {isAdminPath,isPublicCatalogPath,routePath} from './storefront-routes.js';
 
 export function href(path, params={}) {
   const destination=routePath(path,params);
-  if(isPublicCatalogPath(path)) return destination;
-  // The admin editor uses these same-document hashes to restore its list and draft state.
-  return (/^\/admin(?:\/|$)/.test(path)?'#':'/#')+destination;
+  if(isAdminPath(path)||isPublicCatalogPath(path)) return destination;
+  return '/#'+destination;
 }
 export const link = (path,label,klass='') => '<a class="'+klass+'" href="'+e(path)+'">'+label+'</a>';
 export const go = (path,label,klass='') => link(href(path),label,klass);

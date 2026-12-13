@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {browserFixture,settle} from './browser-fixture.mjs';
 
 test('expired verification link is removed and the resend form remains reachable',async()=>{
  globalThis.localStorage={getItem:()=>null,removeItem(){},setItem(){}};
@@ -38,8 +39,8 @@ test('the storefront footer has no admin shortcut, including for administrator p
   Object.assign(auth,{account:{name:'QA Admin'},isAdmin:true});
   const html=shopFrame(profilePanel());
   assert.match(html,/id="auth-profile"/);
-  assert.doesNotMatch(html,/href="#\/admin(?:[/?"])/);
-  assert.doesNotMatch(shopFrame(''),/href="#\/admin(?:[/?"])/);
+  assert.doesNotMatch(html,/href="(?:\/#|#)?\/admin(?:[/?"])/);
+  assert.doesNotMatch(shopFrame(''),/href="(?:\/#|#)?\/admin(?:[/?"])/);
  }finally{Object.assign(auth,previous);}
 });
 
@@ -51,8 +52,8 @@ test('admin sign-in and recovery render directly and allow a buyer to switch acc
   Object.assign(auth,{account:null,isAdmin:false,recoveryOnly:false,loading:false,error:''});
   const login=adminGate(new URLSearchParams());
   assert.match(login,/id="auth-login"/);
-  assert.match(login,/href="#\/admin\?mode=recover"/);
-  assert.match(adminGate(new URLSearchParams('mode=recover')),/id="auth-recover"[\s\S]*href="#\/admin"/);
+  assert.match(login,/href="\/admin\?mode=recover"/);
+  assert.match(adminGate(new URLSearchParams('mode=recover')),/id="auth-recover"[\s\S]*href="\/admin"/);
   Object.assign(auth,{account:{id:'buyer'}});
   globalThis.fetch=async()=>Response.json({error:{code:'SIGN_IN_FAILED',message:'Incorrect password'}},{status:401});
   await assert.rejects(submitAuth({id:'auth-login'},{email:'fixture@example.invalid',password:'invalid'}),/Incorrect password/);
@@ -63,49 +64,82 @@ test('admin sign-in and recovery render directly and allow a buyer to switch acc
  }finally{Object.assign(auth,previous);globalThis.fetch=original;}
 });
 
-test('admin auth forms retain typed values when the tab regains focus',async t=>{
- const listeners=new Map(), windowListeners=new Map();
- const location=new URL('https://cpvaluemart.com/#/admin');
- const app={
-  set innerHTML(html){
-   const id=html.match(/<form id="(auth-login|auth-recover)"/)?.[1];
-   this.form=id?{id,email:'',password:''}:null;
-  },
-  querySelector(){return null;}
- };
- const dialog={open:false};
- const document={
-  visibilityState:'visible',body:{classList:{toggle(){}}},
-  getElementById:id=>id==='app'?app:dialog,
-  addEventListener:(event,callback)=>listeners.set(event,callback)
- };
- const window={addEventListener:(event,callback)=>windowListeners.set(event,callback),scrollTo(){}};
- for(const [name,value] of Object.entries({location,document,window})){
-  const descriptor=Object.getOwnPropertyDescriptor(globalThis,name);
-  Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
-  t.after(()=>descriptor?Object.defineProperty(globalThis,name,descriptor):delete globalThis[name]);
- }
- t.mock.method(globalThis,'fetch',async path=>{
-  assert.equal(path,'/api/auth/session');
-  return Response.json({account:null,isAdmin:false,recoveryOnly:false});
+test('the clean Admin URL stays on the dashboard after sign-in and supports legacy links',async t=>{
+ const account={id:'admin-fixture',email:'admin@example.invalid',verified:true};
+ let signedIn=false;
+ const browser=browserFixture(t,'/admin',async url=>{
+  switch(url.pathname){
+   case '/api/auth/session':
+    return Response.json({account:signedIn?account:null,isAdmin:signedIn,recoveryOnly:false});
+   case '/api/auth/login':
+    signedIn=true;return Response.json({ok:true});
+   case '/api/auth/logout':
+    signedIn=false;return Response.json({ok:true});
+   case '/api/admin/orders':return Response.json({orders:[]});
+   case '/api/admin/config':return Response.json({homepage:{},delivery:{},coupons:[]});
+   case '/api/admin/traffic':return Response.json({});
+   default:throw Error('Unexpected '+url.pathname);
+  }
  });
- const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ let html='',form;
+ Object.defineProperty(browser.app,'innerHTML',{
+  get:()=>html,
+  set(value){
+   html=value;
+   const id=html.match(/<form id="(auth-login|auth-recover)"/)?.[1];
+   form=id?{id,dataset:{},querySelector:()=>null,email:'',password:''}:null;
+  }
+ });
+ const OriginalFormData=globalThis.FormData;
+ t.mock.method(globalThis,'FormData',function FakeFormData(target){
+  const data=new OriginalFormData();
+  data.set('email',target.email);
+  data.set('password',target.password);
+  return data;
+ });
  await import('../dist/app.js');
  await settle();
- assert.equal(app.form.id,'auth-login');
- app.form.email='admin@example.invalid';
- app.form.password='test-only-password';
- listeners.get('visibilitychange')();
+ assert.equal(form.id,'auth-login');
+ form.email=account.email;
+ form.password='test-only-password';
+ browser.documentListeners.get('visibilitychange')();
  await settle();
- assert.equal(app.form.email,'admin@example.invalid');
- assert.equal(app.form.password,'test-only-password');
+ assert.equal(form.email,account.email);
+ assert.equal(form.password,'test-only-password');
 
- location.hash='#/admin?mode=recover';
- windowListeners.get('hashchange')();
- assert.equal(app.form.id,'auth-recover');
- assert.equal(app.form.password,'');
- app.form.email='recovery@example.invalid';
- listeners.get('visibilitychange')();
+ await browser.documentListeners.get('submit')({target:form,preventDefault(){}});
  await settle();
- assert.equal(app.form.email,'recovery@example.invalid');
+ assert.equal(browser.location.href,'https://cpvaluemart.com/admin');
+ assert.match(html,/aria-label="Admin"/);
+ assert.match(html,/href="\/admin\/settings"/);
+
+ let handled=false;
+ const settings={href:'https://cpvaluemart.com/admin/settings',target:'',hasAttribute:()=>false};
+ await browser.documentListeners.get('click')({
+  button:0,target:{closest:selector=>selector==='a[href]'?settings:null},
+  preventDefault(){handled=true;}
+ });
+ assert.equal(handled,true);
+ assert.equal(browser.location.pathname,'/admin/settings');
+ await settle();
+ assert.match(html,/Change password/);
+ browser.open('/admin',false);
+ browser.windowListeners.get('popstate')();
+ assert.match(html,/Overview/);
+
+ await browser.click({signOut:''});
+ assert.equal(browser.location.href,'https://cpvaluemart.com/admin');
+ assert.equal(form.id,'auth-login');
+
+ browser.open('/#/admin?mode=recover',true);
+ assert.equal(browser.location.href,'https://cpvaluemart.com/admin?mode=recover');
+ assert.equal(form.id,'auth-recover');
+ form.email='recovery@example.invalid';
+ browser.documentListeners.get('visibilitychange')();
+ await settle();
+ assert.equal(form.email,'recovery@example.invalid');
+
+ browser.open('/#/admin/products?sort=price&page=2',true);
+ assert.equal(browser.location.href,'https://cpvaluemart.com/admin/products?sort=price&page=2');
+ assert.equal(form.id,'auth-login');
 });

@@ -27,6 +27,14 @@ export default {
       response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://pub-aff260a936bf43069b7b2903e0af2f9c.r2.dev data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
       return response;
     }
+    if(pathname==='/admin'||pathname.startsWith('/admin/')){
+      if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD'}});
+      const asset=await env.ASSETS.fetch(new Request(new URL('/',request.url),request));
+      const response=new Response(request.method==='HEAD'?null:asset.body,asset);
+      response.headers.set('Cache-Control','no-store');
+      response.headers.set('X-Robots-Tag','noindex');
+      return response;
+    }
     if (pathname === '/merchant-listings.tsv') return merchantFeed(request, env);
     if (storefrontSearchRoute(pathname)) return handleStorefrontSearch(request, env, ctx);
     if (pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);

@@ -15,7 +15,11 @@ export function browserFixture(t,initial,respond){
  const image={dataset:{imageFallbacks:'[]'},removeAttribute(name){delete this[name];}};
  const imageDialog={...dialog,querySelector:selector=>selector==='h2'?imageTitle:selector==='img'?image:null};
  const toast={hidden:true,textContent:''};
- const history={state:null,replaceState(state,_title,url){this.state=state;open(url,false);}};
+ const history={
+  state:null,
+  pushState(state,_title,url){this.state=state;open(url,false);},
+  replaceState(state,_title,url){this.state=state;open(url,false);}
+ };
  const bucket=()=>({
   values:new Map(),
   get length(){return this.values.size;},
