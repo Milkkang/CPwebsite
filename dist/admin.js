@@ -154,7 +154,7 @@ function overview(params,trafficStatus) {
     '<div class="section-title admin-section"><h2>Quick actions</h2></div><div class="quick-grid">'+go('/admin/products','Manage products and images ↗','panel')+link(href('/admin/products',{low:'1'}),'Review low stock ↗','panel')+go('/admin/search','Inspect search terms ↗','panel')+'</div>';
 }
 const productSearch = (q='',mode='') => adminState.products.filter(p=>{
-  const text=[p.name,p.brand,p.sku,categoryName(p.category),...p.variants.map(v=>v.sku)].join(' ').toLowerCase();
+  const text=[p.name,p.brand,p.sku,p.storeSku,categoryName(p.category),...p.variants.map(v=>v.sku)].join(' ').toLowerCase();
   return text.includes(q.toLowerCase())&&(!mode||p.status===mode);
 });
 function pageSize(size,label){
@@ -243,9 +243,9 @@ const inlineFields={
   stock:['Stock on hand','type="number" min="0" max="1000000" step="1"'],
   min:['Minimum quantity','type="number" min="1" max="100000" step="1"']
 };
-function inlineField(kind,sku,value) {
+function inlineField(kind,sku,value,storeSku=sku) {
   const [label,attributes]=inlineFields[kind];
-  return '<button type="button" class="product-value" data-edit-value="'+kind+'" aria-label="Edit '+label+' for '+e(sku)+'">'+e(value)+'</button>'+
+  return '<button type="button" class="product-value" data-edit-value="'+kind+'" aria-label="Edit '+label+' for '+e(storeSku)+'">'+e(value)+'</button>'+
     '<form class="product-inline" data-product-edit="inline" data-sku="'+e(sku)+'" hidden>'+
     '<input name="'+kind+'" aria-label="'+label+'" value="'+e(value)+'" '+attributes+' required>'+
     '<button type="submit" class="btn primary small" aria-label="Save '+label+'">✓</button>'+
@@ -253,12 +253,12 @@ function inlineField(kind,sku,value) {
 }
 function productRows({p,variants},params) {
   const span=' rowspan="'+variants.length+'"';
-  const product=productLabel(p,inlineField('productName',p.sku,p.name)+'<small>'+e(p.sku)+'</small>',variants[0]);
+  const product=productLabel(p,inlineField('productName',p.sku,p.name,p.storeSku)+'<small>'+e(p.storeSku??p.sku)+'</small>',variants[0]);
   return variants.map((v,i)=>'<tr class="'+(i===0?'product-row-start':'')+'">'+
-    '<td><input type="checkbox" data-select-product value="'+e(v.sku)+'" aria-label="Select '+e(v.sku)+'"></td>'+
+    '<td><input type="checkbox" data-select-product value="'+e(v.sku)+'" aria-label="Select '+e(p.storeSku??v.sku)+'"></td>'+
     (i===0?'<td'+span+'>'+product+'</td>':'')+
-    '<td class="variant-number">'+inlineField('price',v.sku,(v.price/100).toFixed(2))+'</td>'+
-    '<td class="variant-stock">'+inlineField('stock',v.sku,v.stock)+'</td><td>'+inlineField('min',v.sku,v.min)+'</td>'+
+    '<td class="variant-number">'+inlineField('price',v.sku,(v.price/100).toFixed(2),p.storeSku)+'</td>'+
+    '<td class="variant-stock">'+inlineField('stock',v.sku,v.stock,p.storeSku)+'</td><td>'+inlineField('min',v.sku,v.min,p.storeSku)+'</td>'+
     (i===0?'<td'+span+'><button type="button" class="product-value" data-product-popover="'+e(p.id)+'" aria-haspopup="dialog">'+e(p.status)+' <span aria-hidden="true">▾</span></button></td>'+
       '<td'+span+'><div class="product-row-actions"><button type="button" class="btn outline small" data-expand-product="'+e(p.id)+'" aria-expanded="false" aria-controls="product-fields-'+e(p.id)+'">Expand</button>'+
       '<button type="button" class="btn outline small" data-product-drawer="'+e(p.id)+'">Details</button>'+link(editHref(p,params),'Full editor','text-link')+'</div></td>':'')+'</tr>').join('')+
@@ -280,7 +280,7 @@ export function productCategoryEditor(p) {
 }
 export function productDetailsEditor(p) {
   return '<form class="form-stack" data-product-edit="details" data-sku="'+e(p.sku)+'">'+
-    productLabel(p,'<b>'+e(p.name)+'</b><small>'+e(p.sku)+'</small>')+
+    productLabel(p,'<b>'+e(p.name)+'</b><small>'+e(p.storeSku??p.sku)+'</small>')+
     field('Product name','productName',p.name,'required maxlength="500"')+
     field('Brand','brand',p.brand,'required maxlength="70"')+
     '<label>Description<textarea name="description" rows="4" maxlength="1000">'+e(p.description)+'</textarea></label>'+
@@ -289,7 +289,7 @@ export function productDetailsEditor(p) {
 export function productPriceEditor(rows) {
   return '<form class="form-stack" data-product-edit="bulk"><h2 id="product-overlay-title">Change prices</h2>'+
     '<p class="subtle">'+rows.length+' selected · SGD</p><div class="table-wrap"><table><thead><tr><th scope="col">SKU</th><th scope="col">Current</th><th scope="col">New price</th></tr></thead><tbody>'+
-    rows.map(({sku,price})=>'<tr><th scope="row">'+e(sku)+'</th><td>'+cash(price)+'</td><td><input name="'+e(sku)+'" aria-label="New SGD price for '+e(sku)+'" inputmode="decimal" value="'+(price/100).toFixed(2)+'" required></td></tr>').join('')+
+    rows.map(({sku,storeSku,price})=>'<tr><th scope="row">'+e(storeSku??sku)+'</th><td>'+cash(price)+'</td><td><input name="'+e(sku)+'" aria-label="New SGD price for '+e(storeSku??sku)+'" inputmode="decimal" value="'+(price/100).toFixed(2)+'" required></td></tr>').join('')+
     '</tbody></table></div><div data-price-preview hidden></div><div class="button-row"><button class="btn primary small">Preview changes</button>'+
     '<button type="button" class="btn outline small" data-edit-prices hidden>Back to prices</button>'+
     '<button type="button" class="btn outline small" data-cancel-product>Cancel</button></div>'+productEditStatus()+'</form>';
@@ -299,10 +299,10 @@ export function productEditor(id,params=new URLSearchParams()) {
   if(id!=='new'&&!existing) return empty('Product not found','Return to the product list.',go('/admin/products','View products','btn primary'));
   const p=existing??{sku:'',name:'',brand:'',category:'others',status:'Draft',description:'',keywords:'',image:'',original:'',r2:'',variants:[]};
   const back=href('/admin/products',Object.fromEntries(params));
-  return link(back,'← Products','text-link')+heading(existing?'Edit product':'Add product',existing?e(p.sku):'')+
+  return link(back,'← Products','text-link')+heading(existing?'Edit product':'Add product',existing?e(p.storeSku??p.sku):'Store SKU assigned automatically on save.')+
     '<form id="product-editor" data-id="'+e(existing?.id??'')+'" class="form-stack editor"><section class="panel form-stack"><h2>Product information</h2>'+'<div data-editor-photo>'+photo(p,'thumb')+'</div>'+'<div class="field-grid">'+
     field('Product name','name',p.name,'required maxlength="500"')+field('Brand','brand',p.brand,'required maxlength="70"')+
-    field('SKU','sku',p.sku,'required maxlength="32" pattern="[A-Za-z0-9_&#92;x2D]+" '+(existing?'readonly':''))+
+    field(existing?'Internal reference':'Internal reference (optional)','sku',p.sku,'maxlength="32" pattern="(?![Cc][Pp][Vv][Mm]&#92;x2D[0-9]{5}$)[A-Za-z0-9_&#92;x2D]+" '+(existing?'readonly':''))+
     '<label>Category<select name="category">'+cats(p.category)+'</select></label><label>Status<select name="status">'+opts(['Draft','Published','Archived'],p.status)+'</select></label>'+
     '<label class="check-label featured-field"><input type="checkbox" name="featured"'+checked(p.featured)+'> Feature on homepage</label>'+
     (existing?'':field('Type','variantName','','required maxlength="60"')+
@@ -416,7 +416,7 @@ function homepagePage() {
     '<label>Main heading<textarea name="title" rows="3" required maxlength="180">'+e(c.title)+'</textarea></label><label>Description<textarea name="description" rows="3" maxlength="500">'+e(c.description)+'</textarea></label><div class="field-grid">'+
     field('Main button text','primaryLabel',c.primaryLabel,'required maxlength="50"')+destination('Main button destination','primaryPath',c.primaryPath)+
     field('Second button text (leave blank to hide)','secondaryLabel',c.secondaryLabel,'maxlength="50"')+destination('Second button destination','secondaryPath',c.secondaryPath)+'</div>'+
-    '<h3>Banner products</h3><p class="subtle">Choose up to three published products. Leave all three on Automatic to use homepage favourites.</p>'+[0,1,2].map(i=>'<label>Product '+(i+1)+'<select name="heroProductId"><option value="">Automatic</option>'+products.map(p=>'<option value="'+e(p.id)+'"'+selected(p.id,c.heroProductIds[i])+'>'+e(p.sku+' · '+p.name)+'</option>').join('')+'</select></label>').join('')+'</section>'+
+    '<h3>Banner products</h3><p class="subtle">Choose up to three published products. Leave all three on Automatic to use homepage favourites.</p>'+[0,1,2].map(i=>'<label>Product '+(i+1)+'<select name="heroProductId"><option value="">Automatic</option>'+products.map(p=>'<option value="'+e(p.id)+'"'+selected(p.id,c.heroProductIds[i])+'>'+e((p.storeSku??p.sku)+' · '+p.name)+'</option>').join('')+'</select></label>').join('')+'</section>'+
     '<section class="panel form-stack"><h2>Homepage categories</h2>'+field('Section heading','categoryTitle',c.categoryTitle,'required maxlength="100"')+'<p class="subtle">Only checked categories appear below the banner. Uncheck all to hide this section.</p><div class="field-grid homepage-category-options">'+adminState.categories.map(([id,name])=>'<label class="check-label"><input type="checkbox" name="categoryId" value="'+e(id)+'"'+checked(c.categoryIds.includes(id))+'>'+e(name)+'</label>').join('')+'</div></section><div class="button-row"><button class="btn primary">Save homepage</button>'+go('/','View homepage','btn outline')+'</div></form>';
 }
 function settingsPage(accountSettings) {
@@ -462,7 +462,7 @@ export function couponEditor(code) {
     amountInput('Minimum subtotal (SGD)','min',c.min)+'<label class="check-label"><input type="checkbox" name="active"'+checked(c.active)+'> Active</label><button class="btn primary">Save coupon</button></form>';
 }
 const columns=['sku','name','brand','category','status','featured','description','keywords','image','original','r2','variant_sku','variant_name','price','stock','min','variant_image'];
-const exportRows = products => products.flatMap(p=>p.variants.map(v=>[p.sku,p.name,p.brand,p.category,p.status,p.featured,p.description,p.keywords,p.image,p.original,p.r2,v.sku,v.name,(v.price/100).toFixed(2),v.stock,v.min,v.image??'']));
+const exportRows = products => products.flatMap(p=>p.variants.map(v=>[p.sku,p.name,p.brand,p.category,p.status,p.featured,p.description,p.keywords,p.image,p.original,p.r2,v.sku,v.name,(v.price/100).toFixed(2),v.stock,v.min,v.image??'',p.storeSku??'']));
 const csvValue=value=>{
   let cell=String(value??'');
   if(/^[=+@\t\r-]/.test(cell)) cell="'"+cell;
@@ -484,7 +484,7 @@ export function exportRevenueReport(params) {
 export function exportData(kind,products=adminState.products) {
   if(kind==='template') return download('cp-value-mart-import-template.csv',[columns,['CP-900','Sample body wash','Sample Brand','personal-care','Draft',false,'Sample product','body wash','','','', 'CP-900-01','Standard','6.90',20,1,'']]);
   if(kind==='orders') return download('cp-value-mart-orders.csv',[['order','date','name','status','tracking','total_sgd'],...adminState.orders.map(o=>[o.id,o.date,o.name,o.status,o.tracking,(o.totals.total/100).toFixed(2)])]);
-  download('cp-value-mart-products.csv',[columns,...exportRows(products)]);
+  download('cp-value-mart-products.csv',[[...columns,'store_sku'],...exportRows(products)]);
 }
 export function parseCsv(text) {
   const rows=[]; let row=[], cell='', quoted=false, afterQuote=false;
@@ -514,10 +514,15 @@ export function prepareProductImport(text) {
   const next=structuredClone(adminState.products), touched=new Set(), seenVariants=new Set();
   for(const [i,row] of rows.entries()) {
     const input=Object.fromEntries(header.map((key,j)=>[key,(row[j]??'').trim()]));
-    const sku=input.sku.toUpperCase(), variantSku=input.variant_sku.toUpperCase();
+    const sku=input.sku.toUpperCase(), reference=input.variant_sku.toUpperCase();
+    const existing=adminState.products.find(p=>p.storeSku===reference||p.sku===input.variant_sku)
+      ??adminState.products.find(p=>p.sku===reference);
+    const variantSku=existing?.sku??reference;
+    if((!existing&&/^CPVM-[0-9]{5}$/.test(reference))||(input.store_sku&&input.store_sku.toUpperCase()!==existing?.storeSku))
+      throw Error('Check the store SKU and variant reference in row '+(i+2)+'. Store SKUs are assigned automatically.');
     const price=Number(input.price), units=Number(input.stock), min=Number(input.min);
     if(row.length!==header.length||required.some(col=>!input[col])||
-      ![sku,variantSku].every(s=>/^[A-Z0-9_-]{1,32}$/.test(s))||
+      ![sku,reference].every(s=>/^[A-Z0-9_-]{1,32}$/.test(s))||
       !adminState.categories.some(([id])=>id===input.category)||
       !Number.isFinite(price)||price<0||price>99999||
       !Number.isInteger(units)||units<0||units>100000||

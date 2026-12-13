@@ -120,7 +120,7 @@ export function initProductEditing({app,account,render,goTo,writeProduct,writePr
       form=container.querySelector('form');
     }else{
       rows=selectedProducts().map(input=>getVariant(input.value,adminState.products)).filter(Boolean)
-        .map(({product,variant})=>({sku:product.sku,version:product.version,stock:variant.stock,price:variant.price}));
+        .map(({product,variant})=>({sku:product.sku,storeSku:product.storeSku,version:product.version,stock:variant.stock,price:variant.price}));
       if(!rows.length)return;
       container=bulk;
       container.innerHTML=productPriceEditor(rows);
@@ -154,7 +154,7 @@ export function initProductEditing({app,account,render,goTo,writeProduct,writePr
     if(!changes.length)throw Error('Change at least one price to continue.');
     const preview=form.querySelector('[data-price-preview]');
     preview.innerHTML='<h3>Confirm '+changes.length+' price '+(changes.length===1?'change':'changes')+'</h3><ul>'+
-      changes.map(row=>'<li><strong>'+e(row.sku)+'</strong> '+cash(row.price)+' → '+cash(row.newPrice)+'</li>').join('')+'</ul>';
+      changes.map(row=>'<li><strong>'+e(row.storeSku??row.sku)+'</strong> '+cash(row.price)+' → '+cash(row.newPrice)+'</li>').join('')+'</ul>';
     preview.hidden=false;
     edit.changes=changes;
     form.querySelector('.table-wrap').hidden=true;

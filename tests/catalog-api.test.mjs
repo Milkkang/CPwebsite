@@ -54,6 +54,19 @@ test('only an authenticated admin preview is excluded from search counts', async
   });
 });
 
+test('store SKUs resolve to published products while keeping the original identifier', async () => {
+  await withFetch(async url=>{
+    const params=new URL(url).searchParams;
+    assert.equal(params.get('store_sku'),'eq.CPVM-00001');
+    assert.ok(params.get('select').split(',').includes('store_sku'));
+    assert.equal(params.get('status'),'eq.Published');
+    return Response.json([{sku:'13M-01-01',store_sku:'CPVM-00001'}]);
+  },async()=>{
+    const response=await call('/api/products/cpvm-00001');
+    assert.equal((await response.json()).product.sku,'13M-01-01');
+  });
+});
+
 test('API denies mutation, invalid inputs and unknown SKU without HTML fallback', async () => {
   await withFetch(async()=>Response.json([]),async()=>{
     assert.equal((await call('/api/products','POST')).status,405);

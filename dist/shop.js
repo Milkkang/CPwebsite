@@ -93,7 +93,8 @@ export function card(p,{quickAdd=false}={}) {
     go('/product/'+p.id,'<span aria-hidden="true">+</span><span class="sr-only">Choose options for '+e(p.name)+'</span>','add-btn');
   return '<article class="product-card">'+photo(p,'card-photo')+
     '<button class="save-btn '+(saved?'saved':'')+'" data-save="'+e(p.id)+'" aria-pressed="'+saved+'" aria-label="Save '+e(p.name)+'">'+icon('heart')+'</button>'+
-    '<div class="product-info"><span class="subtle">'+e(p.brand)+'</span><h3>'+go('/product/'+p.id,e(p.name))+'</h3>'+
+    '<div class="product-info"><span class="subtle">'+e(p.brand)+'</span>'+
+    '<span class="subtle">'+e(p.storeSku??p.sku)+'</span><h3>'+go('/product/'+p.id,e(p.name))+'</h3>'+
     '<div class="price-row"><span>'+(single?'':'<small>'+(direct?e(variant.name):'From')+'</small> ')+'<strong>'+cash(direct?variant.price:productPrice(p))+'</strong></span>'+
     (variant?add:'<span class="subtle">Sold out</span>')+'</div></div></article>';
 }
@@ -156,7 +157,7 @@ export function detail(p, params, relatedProducts=state.products) {
     '<section class="detail">'+photo(p,'detail-photo',v)+'<div class="detail-copy"><div class="overline">'+e(p.brand)+'</div><h1>'+e(p.name)+'</h1><p class="detail-price">'+cash(v.price)+'</p>'+
     (v.min>1?'<p class="subtle">'+cash(v.price*v.min)+' minimum for '+v.min+'</p>':'')+'<p>'+e(p.description)+'</p>'+
     (p.variants.length>1?'<fieldset><legend>Pack size</legend><div class="variant-row">'+p.variants.map(row=>'<span class="variant-choice">'+photo(p,'variant-thumb',row)+link(href('/product/'+p.id,{sku:row.sku}),e(row.name),'btn '+(row.sku===v.sku?'chosen':'outline'))+'</span>').join('')+'</div></fieldset>':'')+
-    '<p class="stock-note">'+(available?v.stock+' in stock · Minimum '+v.min:'Currently unavailable')+' <span>SKU '+e(v.sku)+'</span></p>'+
+    '<p class="stock-note">'+(available?v.stock+' in stock · Minimum '+v.min:'Currently unavailable')+' <span>SKU '+e(p.storeSku??v.sku)+'</span></p>'+
     (!state.account?'<div class="button-row">'+link(href('/account',{next:'/product/'+p.id+'?sku='+encodeURIComponent(v.sku)}),'Sign in to add to basket','btn primary')+'<button type="button" class="btn outline" data-save="'+e(p.id)+'" aria-pressed="'+state.saved.includes(p.id)+'">'+icon('heart')+' '+(state.saved.includes(p.id)?'Saved':'Save')+'</button></div>':
     '<form id="add-to-cart" data-sku="'+e(v.sku)+'" class="button-row"><label class="qty-label">Qty <input aria-label="Quantity" name="qty" type="number" min="'+v.min+'" max="'+v.stock+'" value="'+v.min+'" required '+(available?'':'disabled')+'></label><button class="btn primary" '+(available?'':'disabled')+'>Add to basket</button><button type="button" class="btn outline" data-save="'+e(p.id)+'" aria-pressed="'+state.saved.includes(p.id)+'">'+icon('heart')+' '+(state.saved.includes(p.id)?'Saved':'Save')+'</button></form>')+
     '<div class="detail-delivery">'+icon('truck')+' '+go('/delivery','Singapore delivery · Details')+'</div></div></section>'+
