@@ -179,7 +179,8 @@ function homepagePayload(values) {
 const cents=value=>/^\d+(?:\.\d{1,2})?$/.test(String(value))?Math.round(Number(value)*100):NaN;
 function productFormPayload(form,data) {
   const one=name=>String(data.get(name)??'').trim();
-  const sku=one('sku');
+  if(!form.dataset.id&&!one('sku'))form.dataset.reference??=crypto.randomUUID().replaceAll('-','').toUpperCase();
+  const sku=one('sku')||form.dataset.reference;
   const existing=findAdminProduct(form.dataset.id);
   if(form.dataset.id&&(!existing||existing.sku!==sku))throw Error('Product no longer exists.');
   const fields={name:one('name'),brand:one('brand'),category_id:one('category'),

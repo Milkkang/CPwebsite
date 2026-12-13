@@ -65,7 +65,9 @@ function cards(products) {
     const href = '/product/' + encodeURIComponent(product.sku);
     const photo = image ? '<a href="' + href + '" class="photo" tabindex="-1" aria-hidden="true"><img src="' +
       escape(image) + '" alt="" loading="lazy" width="300" height="300"></a>' : '';
-    return '<article class="product-card">' + photo + '<div class="product-info"><h3><a href="' + href + '">' +
+    return '<article class="product-card">' + photo + '<div class="product-info">' +
+      '<span class="subtle">' + escape(product.brand) + '</span><span class="subtle">' +
+      escape(product.store_sku ?? product.sku) + '</span><h3><a href="' + href + '">' +
       escape(product.name) + '</a></h3><strong>S$' + money(product.price_cents) + '</strong></div></article>';
   }).join('') + '</div>';
 }
@@ -86,7 +88,7 @@ async function productPage(env, sku) {
     '@type':'Product',
     name:title,
     description,
-    sku:product.sku,
+    sku:product.store_sku ?? product.sku,
     ...(product.brand ? { brand:{ '@type':'Brand', name:product.brand } } : {}),
     ...(image ? { image:[image] } : {}),
     offers:{
@@ -102,7 +104,7 @@ async function productPage(env, sku) {
   const content = breadcrumbs([{ label:title }]) + '<section class="detail">' + photo +
     '<div class="detail-copy"><h1>' + escape(title) + '</h1><p class="detail-price">S$' +
     money(product.price_cents) + '</p>' + minimum + '<p>' + escape(copy) + '</p><p class="stock-note">' +
-    (available ? 'In stock' : 'Currently unavailable') + ' <span>SKU ' + escape(product.sku) +
+    (available ? 'In stock' : 'Currently unavailable') + ' <span>SKU ' + escape(product.store_sku ?? product.sku) +
     '</span></p><p class="detail-delivery"><a href="/#/delivery">Singapore delivery details</a></p></div></section>';
   return {title, description, path, schema, image, content};
 }

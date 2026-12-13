@@ -15,7 +15,7 @@ const env = {
   } }
 };
 const product = {
-  sku:'13M-02-01', name:'Floss "Unwaxed" <50 m> & </script>', description:'For daily use & travel.',
+  sku:'13M-02-01', store_sku:'CPVM-00002', name:'Floss "Unwaxed" <50 m> & </script>', description:'For daily use & travel.',
   brand:'Oral-B', image_url:'https://images.example.test/floss.webp', currency:'SGD',
   price_cents:389, min_quantity:3, available_quantity:3
 };
@@ -58,6 +58,8 @@ test('published product has escaped metadata and a canonical SGD offer at the mi
   assert.equal(json.includes('</script>'), false);
   const schema = JSON.parse(json);
   assert.equal(schema.name, product.name);
+  assert.equal(schema.sku, 'CPVM-00002');
+  assert.ok(html.includes('<span>SKU CPVM-00002</span>'));
   assert.deepEqual(schema.offers, {
     '@type':'Offer', url:origin + path, price:'11.67', priceCurrency:'SGD', availability:'https://schema.org/InStock'
   });

@@ -17,7 +17,12 @@ PG_PORT=5432
 "$PG_BIN/createdb" -h "$PG_TEST_DIR" -p "$PG_PORT" cpwebsite_phase6
 PSQL=("$PG_BIN/psql" -h "$PG_TEST_DIR" -p "$PG_PORT" -d cpwebsite_phase6 -v ON_ERROR_STOP=1 -q)
 "${PSQL[@]}" -f tests/phase6-postgres-bootstrap.sql >/dev/null
-for migration in supabase/migrations/*.sql; do "${PSQL[@]}" -f "$migration" >/dev/null; done
+for migration in supabase/migrations/*.sql; do
+  if [[ "$migration" == *"_store_sku.sql" ]]; then
+    "${PSQL[@]}" -f tests/store-sku.sql >/dev/null
+  fi
+  "${PSQL[@]}" -f "$migration" >/dev/null
+done
 "${PSQL[@]}" <<'SQL'
 begin;
 set local role service_role;

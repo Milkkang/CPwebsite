@@ -2,14 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {listingFromApi,catalogQuery,isNewProductView} from '../dist/catalog-client.js';
 import {legacyCatalogDestination,storefrontLocation} from '../dist/storefront-routes.js';
-import {catalog,href,shopFrame} from '../dist/shop.js';
+import {card,detail,catalog,href,shopFrame} from '../dist/shop.js';
 
 test('published database listing retains price, available stock, MOQ and R2 images',()=>{
-  const product=listingFromApi({sku:'SKU_1',name:'Example',variant_name:'2 pack',brand:'Brand',category_id:'paper-tissues',
+  const product=listingFromApi({sku:'SKU_1',store_sku:'CPVM-00001',name:'Example',variant_name:'2 pack',brand:'Brand',category_id:'paper-tissues',
     description:'Description',keywords:'tissues',status:'Published',featured:true,
     image_url:'https://example.com/image.webp',original_image_url:'https://example.com/original.webp',
     r2_image_url:'https://example.com/r2.webp',price_cents:499,stock:50,available_quantity:3,min_quantity:2,version:4});
   assert.equal(product.id,'SKU_1');
+  assert.equal(product.variants[0].sku,'SKU_1');
+  assert.ok(card(product).includes('<span class="subtle">Brand</span><span class="subtle">CPVM-00001</span><h3>'));
+  assert.ok(card(product).includes('/product/SKU_1'));
+  assert.ok(detail(product,new URLSearchParams()).includes('<span>SKU CPVM-00001</span>'));
   assert.equal(product.variants[0].stock,3);
   assert.equal(product.variants[0].min,2);
   assert.equal(product.variants[0].price,499);

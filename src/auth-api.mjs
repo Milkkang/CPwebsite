@@ -166,7 +166,7 @@ export async function handleAuth(request,env) {
    if(read){
     const products=[],limit=500;
     const query=new URLSearchParams({
-     select:'id,sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,stock,reserved_quantity,available_quantity,min_quantity,version',
+     select:'id,sku,store_sku,name,variant_name,brand,category_id,description,keywords,status,featured,image_url,original_image_url,r2_image_url,price_cents,stock,reserved_quantity,available_quantity,min_quantity,version',
      order:'id.asc',limit:String(limit)
     });
     while(true){

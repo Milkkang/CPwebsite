@@ -4,7 +4,7 @@ export function listingFromApi(row,{admin=false}={}) {
     throw new Error('Catalog data is invalid.');
   const available = Number.isSafeInteger(row.available_quantity) ? row.available_quantity : 0;
   return {
-    id: row.sku, sku: row.sku, name: row.name, brand: row.brand,
+    id: row.sku, sku: row.sku, storeSku: row.store_sku ?? row.sku, name: row.name, brand: row.brand,
     category: row.category_id, description: row.description ?? '',
     keywords: row.keywords ?? '', status: row.status, featured: row.featured,
     image: row.image_url, original: row.original_image_url, r2: row.r2_image_url,

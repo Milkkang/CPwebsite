@@ -85,7 +85,7 @@ export function buyerOrders() {
 export function matching(query) {
   const terms=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return state.products.filter(p=>{
-    const text=[p.name,p.brand,categoryName(p.category),p.keywords,p.sku,...p.variants.flatMap(v=>[v.sku,v.name])].join(' ').toLowerCase();
+    const text=[p.name,p.brand,categoryName(p.category),p.keywords,p.sku,p.storeSku,...p.variants.flatMap(v=>[v.sku,v.name])].join(' ').toLowerCase();
     return p.status==='Published'&&terms.every(term=>text.includes(term));
   });
 }

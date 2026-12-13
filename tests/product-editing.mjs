@@ -10,6 +10,11 @@ adminState.categories=structuredClone(categories);
 const {prepareProductImport,productEditor,adminPage}=await import('../dist/admin.js');
 const {productEditPayload}=await import('../dist/product-editing.js');
 const p=adminState.products[0];
+p.storeSku='CPVM-00001';
+assert.match(adminPage('products',undefined,new URLSearchParams('q=cpvm-00001')),/<small>CPVM-00001<\/small>/);
+const csv='sku,name,brand,category,variant_sku,variant_name,price,stock,min,store_sku\nQA-0,Fixture,Brand,others,CPVM-00001,Standard,5.25,100,4,CPVM-00001';
+assert.equal(prepareProductImport(csv)[0].sku,'QA-0');
+assert.throws(()=>prepareProductImport(csv.replace('4,CPVM-00001','4,CPVM-00002')),/Check the store SKU/);
 const values=entries=>{const data=new FormData();for(const [key,value] of Object.entries(entries))data.set(key,value);return data;};
 assert.deepEqual(productEditPayload('inline',values({variantName:'Updated 250g',price:'5.25',min:'4'}),p),
  {fields:{variant_name:'Updated 250g',price_cents:525,min_quantity:4},stock:undefined});
